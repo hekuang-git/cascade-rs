@@ -1,0 +1,64 @@
+//! Typed indices into the memo's storage.
+//!
+//! The C++ predecessor of this project used PMR arenas with raw pointers.
+//! The Rust translation is `Vec` arenas indexed by these cheap `Copy`
+//! newtypes: same O(1) access, same bump-style allocation (`Vec::push`),
+//! none of the lifetime plumbing. `u32` because a memo with more than four
+//! billion objects is not a memo, it is an incident report.
+
+use std::fmt;
+
+/// Index of an equivalence group (a set of logically equivalent
+/// expressions) in the memo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct GroupId(u32);
+
+impl GroupId {
+    /// Wrap a raw id.
+    pub const fn new(raw: u32) -> Self {
+        Self(raw)
+    }
+
+    /// Usable directly as a `Vec` index.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// The raw id.
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+}
+
+impl fmt::Display for GroupId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "G{}", self.0)
+    }
+}
+
+/// Index of a group expression (operator + child groups) in the memo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct GroupExprId(u32);
+
+impl GroupExprId {
+    /// Wrap a raw id.
+    pub const fn new(raw: u32) -> Self {
+        Self(raw)
+    }
+
+    /// Usable directly as a `Vec` index.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// The raw id.
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+}
+
+impl fmt::Display for GroupExprId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "E{}", self.0)
+    }
+}
