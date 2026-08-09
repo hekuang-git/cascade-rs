@@ -47,22 +47,48 @@
 //!   once, on purpose.
 //! - Placeholder stubs below, to be replaced.
 
+use serde::{Deserialize, Serialize};
+
 /// TODO: binary expression kinds — see the contract above.
-#[derive(Debug, Clone, PartialEq)]
-pub enum BinaryKind {}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BinaryKind {
+    Eq,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+    Ne,
+    And,
+    Or,
+}
 
 /// TODO: column reference — see the contract above.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ColumnExpr {}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ColumnExpr {
+    pub table: String,
+    pub name: String,
+}
 
 /// TODO: literal constant — see the contract above.
-#[derive(Debug, Clone, PartialEq)]
-pub struct LiteralExpr {}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiteralExpr {
+    pub value: serde_json::Value,
+}
 
 /// TODO: binary expression node — see the contract above.
-#[derive(Debug, Clone, PartialEq)]
-pub struct BinaryExpr {}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BinaryExpr {
+    pub kind: BinaryKind,
+    pub left: Box<Expr>,
+    pub right: Box<Expr>,
+}
 
 /// TODO: expression tree — see the contract above.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Expr {}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Expr {
+    Binary(BinaryExpr),
+    Column(ColumnExpr),
+    Literal(LiteralExpr),
+}

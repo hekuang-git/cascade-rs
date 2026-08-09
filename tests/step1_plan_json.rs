@@ -36,27 +36,34 @@ const JOIN_PLAN: &str = r#"
 fn parse_and_inspect_join_plan() {
     let plan: PlanNode<LogicOp> = serde_json::from_str(JOIN_PLAN).expect("valid plan json");
 
-    let LogicOp::Join { join_type, .. } = &plan.op else {
-        panic!("root operator should be a join, got {:?}", plan.op);
+    let LogicOp::Join(join_op) = &plan.op else {
+        panic!("not join");
     };
+
+    let join_type = &join_op.join_type;
+    let _predicate = &join_op.predicate;
+
     assert_eq!(*join_type, JoinType::Inner);
     assert_eq!(plan.children.len(), 2);
 
     let LogicOp::Filter { .. } = &plan.children[0].op else {
         panic!("first child should be a filter");
     };
-    let LogicOp::Scan { table } = &plan.children[0].children[0].op else {
+    let LogicOp::Scan(scan_op) = &plan.children[0].children[0].op else {
         panic!("filter input should be a scan");
     };
+    let table = &scan_op.table;
     assert_eq!(table, "t1");
 }
 
 #[test]
 fn predicate_structure_is_typed() {
     let plan: PlanNode<LogicOp> = serde_json::from_str(JOIN_PLAN).unwrap();
-    let LogicOp::Join { predicate, .. } = plan.op else {
-        unreachable!()
+    let LogicOp::Join(join_op) = &plan.op else {
+        panic!("not join");
     };
+
+    let predicate = &join_op.predicate;
 
     let Expr::Binary(binary) = &predicate else {
         panic!("join predicate should be a binary expr");
@@ -89,8 +96,7 @@ fn scan_children_default_to_empty() {
 #[test]
 fn physical_op_rejected_as_logical() {
     // "seq_scan" is physical; it must not parse as a *logical* plan.
-    let result =
-        serde_json::from_str::<PlanNode<LogicOp>>(r#"{ "op": "seq_scan", "table": "t" }"#);
+    let result = serde_json::from_str::<PlanNode<LogicOp>>(r#"{ "op": "seq_scan", "table": "t" }"#);
     assert!(result.is_err());
 }
 

@@ -28,10 +28,38 @@
 //! - Import `Expr` from the sibling `expr` module.
 //! - Placeholder stubs below, to be replaced.
 
+use serde::{Deserialize, Serialize};
+
+pub use super::expr::Expr;
+
 /// TODO: join types — see the contract above.
-#[derive(Debug, Clone, PartialEq)]
-pub enum JoinType {}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JoinType {
+    Inner,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JoinOp {
+    pub join_type: JoinType,
+    pub predicate: Expr,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FilterOp {
+    pub predicate: Expr,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScanOp {
+    pub table: String,
+}
 
 /// TODO: logical operators — see the contract above.
-#[derive(Debug, Clone, PartialEq)]
-pub enum LogicOp {}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum LogicOp {
+    Join(JoinOp),
+    Filter(FilterOp),
+    Scan(ScanOp),
+}
