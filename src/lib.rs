@@ -13,4 +13,5 @@
 
 pub mod error;
 pub mod id;
+pub mod memo;
 pub mod plan;

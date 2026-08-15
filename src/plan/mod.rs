@@ -6,20 +6,22 @@
 //!   from. One node = one operator payload + its child nodes.
 //! - **Operator form** ([`LogicOp`], [`PhysicalOp`], [`Operator`]):
 //!   the childless payloads the memo stores. In the memo, children are
-//!   `GroupId`s owned by the group expression, never embedded operators.
+//!   `GroupId`s owned by a memo member, never embedded operators.
 //!
 //! Naming: the word `Op` belongs exclusively to the relational-operator
 //! layer (`LogicOp`, `PhysicalOp`, `Operator`); the expression layer uses
 //! only `Expr` node names (`Expr`, `ColumnExpr`, `LiteralExpr`,
 //! `BinaryExpr`, plus `BinaryKind` for the kind token inside a
-//! `BinaryExpr`).
+//! `BinaryExpr`). Memo-side names follow db3: `Group` and `Member` —
+//! the Cascades literature's "group expression" — indexed by
+//! `GroupId`/`MemberId`.
 
 mod expr;
 mod logic;
 mod physical;
 
 pub use expr::{BinaryExpr, BinaryKind, ColumnExpr, Expr, LiteralExpr};
-pub use logic::{JoinType, LogicOp};
+pub use logic::{FilterOp, JoinOp, JoinType, LogicOp, ScanOp};
 pub use physical::PhysicalOp;
 
 use serde::{Deserialize, Serialize};
@@ -29,7 +31,10 @@ use serde::{Deserialize, Serialize};
 /// Logical and physical operators are deliberately two variants of one
 /// enum (not two parallel hierarchies), so rules can match against either
 /// with a single `match` and the memo needs only one storage type.
-#[derive(Debug, Clone, PartialEq)]
+// The serde derives here produce externally-tagged JSON
+// (`{"Logic":{...}}` / `{"Physical":{...}}`) for internal fingerprinting
+// only — the plan wire format is `PlanNode<Op>`, not this enum.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Operator {
     /// A logical (algebraic) operator.
     Logic(LogicOp),

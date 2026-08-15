@@ -36,11 +36,12 @@ impl fmt::Display for GroupId {
     }
 }
 
-/// Index of a group expression (operator + child groups) in the memo.
+/// Index of a memo member — db3's `Group::Member` (operator + child
+/// groups), one entry of the members arena.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct GroupExprId(u32);
+pub struct MemberId(u32);
 
-impl GroupExprId {
+impl MemberId {
     /// Wrap a raw id.
     pub const fn new(raw: u32) -> Self {
         Self(raw)
@@ -57,8 +58,8 @@ impl GroupExprId {
     }
 }
 
-impl fmt::Display for GroupExprId {
+impl fmt::Display for MemberId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "E{}", self.0)
+        write!(f, "M{}", self.0)
     }
 }
