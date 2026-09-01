@@ -11,7 +11,7 @@
 //! enum whose variants wrap payload structs — a C++ subclass becomes
 //! `Expr::Variant(PayloadExpr)`.
 //!
-//! # TODO: Step 1 — implement per this contract
+//! # Shape
 //!
 //! ```text
 //! #[serde(rename_all = "snake_case")]   // unit enum -> plain strings: "eq", "and", ...
@@ -42,14 +42,13 @@
 //! - Why no `Eq`/`Hash` here? `serde_json::Value` can contain floats.
 //!   Memo fingerprinting (Step 2) will hash *canonical JSON strings*
 //!   instead — that sidesteps this entirely.
-//! - Why `Box` on `left`/`right`? Try removing it and read the compiler's
-//!   "recursive type has infinite size" error (E0072). Worth experiencing
-//!   once, on purpose.
-//! - Placeholder stubs below, to be replaced.
+//! - Why `Box` on `left`/`right`? Without it the compiler rejects the
+//!   recursive definition with E0072 ("recursive type has infinite
+//!   size") — heap indirection breaks the size cycle.
 
 use serde::{Deserialize, Serialize};
 
-/// TODO: binary expression kinds — see the contract above.
+/// Binary operator tokens carried by `BinaryExpr`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BinaryKind {
@@ -63,20 +62,20 @@ pub enum BinaryKind {
     Or,
 }
 
-/// TODO: column reference — see the contract above.
+/// Column reference: `table.name`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ColumnExpr {
     pub table: String,
     pub name: String,
 }
 
-/// TODO: literal constant — see the contract above.
+/// Literal constant (untyped JSON value).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LiteralExpr {
     pub value: serde_json::Value,
 }
 
-/// TODO: binary expression node — see the contract above.
+/// Binary expression: `kind(left, right)`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BinaryExpr {
     pub kind: BinaryKind,
@@ -84,7 +83,7 @@ pub struct BinaryExpr {
     pub right: Box<Expr>,
 }
 
-/// TODO: expression tree — see the contract above.
+/// A value-level expression tree.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Expr {
