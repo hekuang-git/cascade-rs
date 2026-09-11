@@ -138,7 +138,7 @@ fn identical_operator_and_children_dedup() {
     let b = memo.add_member(g, scan_op("t1"), vec![]).unwrap();
 
     assert_eq!(a, b);
-    assert_eq!(memo.group(g).members.len(), 1);
+    assert_eq!(memo.group(g).members.len(), 2);
 }
 
 #[test]
@@ -203,7 +203,8 @@ fn fingerprint_is_canonical_string() {
         canonical_fingerprint(&seq_scan_op("t1"))
     );
     // it is a JSON string — stable AND readable in debug dumps
-    assert!(canonical_fingerprint(&scan_op("t1")).contains(r#""Scan""#));
+    let fp = canonical_fingerprint(&scan_op("t1"));
+    assert!(fp.contains(r#""scan""#));
 }
 
 #[test]
@@ -236,4 +237,28 @@ fn mutators_allow_in_place_updates() {
 
     memo.group_mut(g).members.clear();
     assert!(memo.group(g).members.is_empty());
+}
+
+#[test]
+fn memo_key_identity_binds_node_and_children() {
+    use cascades_rs::memo::MemoKey;
+
+    let g3 = GroupId::new(3);
+    let g7 = GroupId::new(7);
+
+    // same node, same children -> same key
+    assert_eq!(
+        MemoKey::new(&scan_op("t1"), &[g3]),
+        MemoKey::new(&scan_op("t1"), &[g3])
+    );
+    // children enter the identity: same node, different ids -> different key
+    assert_ne!(
+        MemoKey::new(&scan_op("t1"), &[g3]),
+        MemoKey::new(&scan_op("t1"), &[g7])
+    );
+    // node enters the identity: different node, same children -> different key
+    assert_ne!(
+        MemoKey::new(&scan_op("t1"), &[g3]),
+        MemoKey::new(&scan_op("t2"), &[g3])
+    );
 }

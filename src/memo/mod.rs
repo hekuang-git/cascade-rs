@@ -23,13 +23,13 @@
 //!
 //! # Deduplication
 //!
-//! Before a member is inserted, `(fingerprint, children)` is looked up
-//! in a `HashMap`; a hit returns the existing id and does NOT add a
-//! second member to the group. The fingerprint is the canonical
-//! JSON string of the operator (see [`canonical_fingerprint`]) —
-//! `Operator` contains `Expr` trees whose `Literal` arm holds
-//! `serde_json::Value`, which has no `Hash` impl (floats), so the
-//! serialized form is hashed instead.
+//! Before a member is inserted, its [`MemoKey`] — the operator's
+//! canonical JSON (the node alone, children nowhere in the string) plus
+//! the child group ids — is looked up in the dedup map; a hit returns
+//! the existing id and does NOT add a second member to the group. The
+//! fingerprint half is a JSON string because `Operator` contains `Expr`
+//! trees whose `Literal` arm holds `serde_json::Value`, which has no
+//! `Hash` impl (floats), so the serialized form is keyed instead.
 //!
 //! # TODO: Step 2 — implement per this contract
 //!
@@ -49,8 +49,13 @@
 //! pub struct Memo {
 //!     groups: Vec<Group>,
 //!     members: Vec<Member>,
-//!     dedup: HashMap<(String, Vec<GroupId>), MemberId>,
+//!     dedup: HashMap<MemoKey, MemberId>,
 //! }
+//!
+//! /// Dedup identity: the node's fingerprint string (children appear
+//! /// nowhere in it) plus the children, as ids only.
+//! #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+//! pub struct MemoKey { fingerprint: String, children: Vec<GroupId> }
 //!
 //! impl Memo {
 //!     pub fn new() -> Self;
@@ -112,7 +117,13 @@ use std::collections::HashMap;
 
 use crate::error::OptimizerError;
 use crate::id::{GroupId, MemberId};
-use crate::plan::Operator;
+use crate::plan::{Operator, PlanNode};
+
+mod group;
+mod member;
+
+pub use group::Group;
+pub use member::Member;
 
 /// Canonical fingerprint of an operator: its JSON form with a
 /// deterministic key order.
@@ -129,6 +140,125 @@ pub fn canonical_fingerprint(operator: &Operator) -> String {
         .expect("Value serializes")
 }
 
-/// TODO: the memo arena — see the contract above.
+/// The dedup identity of a memo member: the operator's canonical JSON
+/// (the node alone — children appear nowhere in the string) plus the
+/// child groups, which enter ONLY as ids. db3's `MemoKeyHash` /
+/// `MemoKeyEqual` pair as one typed key.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MemoKey {
+    fingerprint: String,
+    children: Vec<GroupId>,
+}
+
+impl MemoKey {
+    pub fn new(operator: &Operator, children: &[GroupId]) -> Self {
+        Self {
+            fingerprint: canonical_fingerprint(operator),
+            children: children.to_vec(),
+        }
+    }
+}
+
+/// The memo arena: equivalence groups, their members, and the dedup
+/// index that keeps structurally identical members singletons.
 #[derive(Debug)]
-pub struct Memo {}
+pub struct Memo {
+    groups: Vec<Group>,
+    members: Vec<Member>,
+    dedup: HashMap<MemoKey, MemberId>,
+}
+
+impl Default for Memo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Memo {
+    pub fn new() -> Self {
+        Memo {
+            groups: Vec::new(),
+            members: Vec::new(),
+            dedup: HashMap::new(),
+        }
+    }
+
+    pub fn group(&self, id: GroupId) -> &Group {
+        &self.groups[id.index()]
+    }
+
+    pub fn group_mut(&mut self, id: GroupId) -> &mut Group {
+        &mut self.groups[id.index()]
+    }
+
+    pub fn member(&self, id: MemberId) -> &Member {
+        &self.members[id.index()]
+    }
+
+    pub fn member_mut(&mut self, id: MemberId) -> &mut Member {
+        &mut self.members[id.index()]
+    }
+
+    pub fn add_plan(&mut self, plan: &PlanNode<Operator>) -> Result<GroupId, OptimizerError> {
+        let child_groups = plan
+            .children
+            .iter()
+            .map(|child| self.add_plan(child))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let key = MemoKey::new(&plan.op, &child_groups);
+        if let Some(&member_id) = self.dedup.get(&key) {
+            return Ok(self.member(member_id).group);
+        }
+
+        let group_id = GroupId::new(self.groups.len() as u32);
+        self.groups.push(Group {
+            id: group_id,
+            members: Vec::new(),
+        });
+        self.add_member(group_id, plan.op.clone(), child_groups)?;
+
+        Ok(group_id)
+    }
+
+    pub fn add_member(
+        &mut self,
+        group_id: GroupId,
+        operator: Operator,
+        children: Vec<GroupId>,
+    ) -> Result<MemberId, OptimizerError> {
+        if group_id.index() >= self.groups.len() {
+            return Err(OptimizerError::Memo(format!(
+                "GroupId {} out of bounds",
+                group_id
+            )));
+        }
+        children.iter().try_for_each(|&child_id| {
+            if child_id.index() >= self.groups.len() {
+                return Err(OptimizerError::Memo(format!(
+                    "Child GroupId {} out of bounds",
+                    child_id
+                )));
+            }
+            Ok(())
+        })?;
+
+        let key = MemoKey::new(&operator, &children);
+        if let Some(&member_id) = self.dedup.get(&key) {
+            return Ok(member_id);
+        }
+
+        let member_id = self.members.len();
+        self.members.push(Member {
+            id: MemberId::new(member_id as u32),
+            group: group_id,
+            operator,
+            children: children.clone(),
+        });
+        self.group_mut(group_id)
+            .members
+            .push(MemberId::new(member_id as u32));
+        self.dedup.insert(key, MemberId::new(member_id as u32));
+        Ok(MemberId::new(member_id as u32))
+    }
+}
