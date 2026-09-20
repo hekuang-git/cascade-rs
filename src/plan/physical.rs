@@ -29,11 +29,23 @@ use super::logic::JoinType;
 pub enum PhysicalOp {
     /// Hash join. ALWAYS builds on its LEFT child — choosing the build
     /// side is JoinCommute's job, which is the whole point of this demo.
-    HashJoin { join_type: JoinType },
+    HashJoin {
+        join_type: JoinType,
+    },
     /// Nested-loop join: fallback for non-equi joins.
-    NestedLoopJoin { join_type: JoinType },
+    NestedLoopJoin {
+        join_type: JoinType,
+    },
     /// Sequential table scan.
-    SeqScan { table: String },
+    SeqScan {
+        table: String,
+    },
     /// A filter that survived pushdown into the physical plan.
-    Filter { predicate: Expr },
+    Filter {
+        predicate: Expr,
+    },
+
+    Project {
+        outputs: Vec<Expr>,
+    },
 }

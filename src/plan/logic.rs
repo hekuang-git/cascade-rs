@@ -58,6 +58,12 @@ pub struct ScanOp {
     pub table: String,
 }
 
+/// Payload of a logical projection: selections.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectOp {
+    pub outputs: Vec<Expr>,
+}
+
 /// A logical (algebraic) operator payload.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -65,4 +71,5 @@ pub enum LogicOp {
     Join(JoinOp),
     Filter(FilterOp),
     Scan(ScanOp),
+    Project(ProjectOp),
 }

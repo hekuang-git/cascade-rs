@@ -21,7 +21,7 @@ mod logic;
 mod physical;
 
 pub use expr::{BinaryExpr, BinaryKind, ColumnExpr, Expr, LiteralExpr};
-pub use logic::{FilterOp, JoinOp, JoinType, LogicOp, ScanOp};
+pub use logic::{FilterOp, JoinOp, JoinType, LogicOp, ProjectOp, ScanOp};
 pub use physical::PhysicalOp;
 
 use serde::{Deserialize, Serialize};
