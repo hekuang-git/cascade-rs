@@ -8,10 +8,11 @@
 //! multi-threaded), and finally the cheapest physical plan is extracted
 //! back to JSON.
 //!
-//! Build order (see README): plan types -> memo -> binder -> rules ->
+//! Build order (see README): plan types -> memo -> register -> rules ->
 //! optimizer -> scheduler -> workers -> extractor.
 
 pub mod error;
 pub mod id;
 pub mod memo;
 pub mod plan;
+pub mod register;

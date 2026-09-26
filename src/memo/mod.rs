@@ -100,7 +100,7 @@
 //!   exist when a rule calls `add_member`.
 //! - `add_plan` takes `&PlanNode<Operator>` — the unified-operator tree
 //!   form; import `PlanNode` from `crate::plan` when implementing it.
-//!   Step 3's binder feeds it the parsed JSON plan.
+//!   Step 3's register feeds it the parsed JSON plan.
 //! - Public fields, no getters — internal data structure; accessor
 //!   methods would be ceremony. (Step 7 revisits visibility when fields
 //!   move behind locks.)
@@ -197,6 +197,12 @@ impl Memo {
 
     pub fn member_mut(&mut self, id: MemberId) -> &mut Member {
         &mut self.members[id.index()]
+    }
+
+    /// Number of groups currently in the memo — handy for budget
+    /// assertions in tests ("binding this plan must not grow the memo").
+    pub fn group_count(&self) -> usize {
+        self.groups.len()
     }
 
     pub fn add_plan(&mut self, plan: &PlanNode<Operator>) -> Result<GroupId, OptimizerError> {

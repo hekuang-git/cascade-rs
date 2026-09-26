@@ -23,7 +23,7 @@
 //! - Derives: `Debug, Clone, PartialEq, Serialize, Deserialize` on
 //!   everything; `JoinType` also takes `Copy` (cheap token).
 //! - Child counts (scan=0, filter=1, join=2) are NOT expressible in
-//!   these types; the binder validates them in Step 3.
+//!   these types; register validates them in Step 3.
 //! - TODO: a `Project` operator (`ProjectOp { exprs: Vec<Expr> }`) is
 //!   still missing — add it when something first needs it.
 
