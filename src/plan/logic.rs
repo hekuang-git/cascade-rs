@@ -29,7 +29,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use super::expr::Expr;
+use super::expr::Expr;
 
 /// Join flavors. Only inner joins exist so far; the Step-4 rules match
 /// on `JoinType::Inner` explicitly.
@@ -72,4 +72,14 @@ pub enum LogicOp {
     Filter(FilterOp),
     Scan(ScanOp),
     Project(ProjectOp),
+}
+
+impl LogicOp {
+    pub fn expected_child_count(&self) -> usize {
+        match self {
+            LogicOp::Scan(_) => 0,
+            LogicOp::Filter(_) | LogicOp::Project(_) => 1,
+            LogicOp::Join(_) => 2,
+        }
+    }
 }

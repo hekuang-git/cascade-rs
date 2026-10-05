@@ -1,6 +1,24 @@
 //! Error type for the whole optimizer.
 
+use crate::plan::LogicOp;
 use thiserror::Error;
+
+/// Why a plan was rejected at the register boundary. Deliberately
+/// minimal: everything the type system already makes unrepresentable
+/// (cycles, missing fields, physical ops in a logical plan) is caught
+/// elsewhere, so no variants exist for those.
+#[derive(Debug, thiserror::Error)]
+pub enum InvalidPlanReason {
+    #[error("operator {op:?} expects {expected} children but got {actual}")]
+    ChildCountMismatch {
+        op: LogicOp,
+        expected: usize,
+        actual: usize,
+    },
+
+    #[error("other invalid plan: {0}")]
+    Other(String),
+}
 
 /// All optimizer errors.
 ///
@@ -23,7 +41,7 @@ pub enum OptimizerError {
 
     /// A structurally invalid plan (wrong child count, etc.).
     #[error("invalid plan: {0}")]
-    InvalidPlan(String),
+    InvalidPlan(#[from] InvalidPlanReason),
 
     /// A memo internal invariant was violated (dedup mismatch, dangling
     /// id, ...).

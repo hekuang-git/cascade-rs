@@ -36,27 +36,50 @@
 //! ```
 //!
 //! Notes:
-//! - The arity table is one `match` on `LogicOp` — one arm per operator
-//!   (`Project` already has a slot from the Step-1 follow-up).
+//! - The arity table lives on `LogicOp::expected_child_count` — adding
+//!   an operator forces an arm there, so a new operator cannot sneak
+//!   past arity.
 //! - `register` stays two lines on purpose. Resist merging validation
 //!   into the memo: the memo trusts its callers (rules insert into
 //!   EXISTING groups with resolved children), while plans are the
 //!   untrusted boundary.
 //! - Unknown operators never reach register: serde rejects them at
 //!   parse time (step-1 test `physical_op_rejected_as_logical`).
-//! - Placeholder stubs below, to be replaced.
 
-use crate::error::OptimizerError;
+use crate::error::{InvalidPlanReason, OptimizerError};
 use crate::id::GroupId;
 use crate::memo::Memo;
-use crate::plan::{LogicOp, PlanNode};
+use crate::plan::{LogicOp, Operator, PlanNode};
 
-/// TODO: arity validation — see the contract above.
+/// Recursively check child counts. Ok(()) iff the whole tree is
+/// well-formed.
 pub fn validate(plan: &PlanNode<LogicOp>) -> Result<(), OptimizerError> {
-    todo!("arity validation")
+    let expected = plan.op.expected_child_count();
+    let actual = plan.children.len();
+
+    if actual != expected {
+        return Err(OptimizerError::InvalidPlan(
+            InvalidPlanReason::ChildCountMismatch {
+                op: plan.op.clone(),
+                expected,
+                actual,
+            },
+        ));
+    }
+
+    plan.children.iter().try_for_each(validate)
 }
 
-/// TODO: validate + register — see the contract above.
+fn to_operator_plan(node: &PlanNode<LogicOp>) -> PlanNode<Operator> {
+    PlanNode {
+        op: Operator::Logic(node.op.clone()),
+        children: node.children.iter().map(to_operator_plan).collect(),
+    }
+}
+
+/// Validate the plan, then register it with the memo. Returns the root
+/// group. On validation failure the memo is untouched.
 pub fn register(plan: &PlanNode<LogicOp>, memo: &mut Memo) -> Result<GroupId, OptimizerError> {
-    todo!("validate, then memo.add_plan")
+    validate(plan)?;
+    memo.add_plan(&to_operator_plan(plan))
 }
