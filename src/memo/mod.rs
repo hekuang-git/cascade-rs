@@ -70,10 +70,11 @@
 //!     /// Targeted insert (db3: `DeepEnqueLogic` with `target != nullptr`)
 //!     /// — the path rules use: put `operator` with already-bound
 //!     /// `children` into the EXISTING `group`. Dedup on
-//!     /// (fingerprint, children): a hit returns the existing id and no
-//!     /// second member is added. Fails with OptimizerError::Memo when
-//!     /// `group` or any child id is out of bounds — dangling ids are
-//!     /// memo corruption, reported, not silently tolerated; and a
+//!     /// (fingerprint, children): a hit returns Existing (no second
+//!     /// member is added), a miss Inserted — rules need the distinction
+//!     /// as their termination signal. Fails with OptimizerError::Memo
+//!     /// when `group` or any child id is out of bounds — dangling ids
+//!     /// are memo corruption, reported, not silently tolerated; and a
 //!     /// failed call must not leave anything half-inserted (validate
 //!     /// *before* mutating).
 //!     pub fn add_member(
@@ -81,7 +82,18 @@
 //!         group: GroupId,
 //!         operator: Operator,
 //!         children: Vec<GroupId>,
-//!     ) -> Result<MemberId, OptimizerError>;
+//!     ) -> Result<MemberInsertion, OptimizerError>;
+//!
+//!     /// Group-wrapper insert (db3: `TryInsertGroup`): rules create
+//!     /// intermediate groups, e.g. a pushed-down filter sitting between
+//!     /// a join and its input. Dedup on (fingerprint, children): a hit
+//!     /// returns the group of the existing member (no duplicate
+//!     /// wrapper), a miss births a new group holding this member.
+//!     pub fn insert_group(
+//!         &mut self,
+//!         operator: Operator,
+//!         children: Vec<GroupId>,
+//!     ) -> Result<(GroupId, MemberInsertion), OptimizerError>;
 //!
 //!     /// Index-style accessors: a bad id is a caller bug, same contract
 //!     /// as slicing a Vec out of bounds (panic, not Option/Result).
@@ -159,6 +171,31 @@ impl MemoKey {
     }
 }
 
+/// The outcome of [`Memo::add_member`]: dedup may have found the member
+/// already present. Rules read the distinction as their termination
+/// signal — only an [`MemberInsertion::Inserted`] means the memo grew.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemberInsertion {
+    /// The key was already in the dedup map; no second member was added.
+    Existing(MemberId),
+    /// A new member was allocated and linked into the group.
+    Inserted(MemberId),
+}
+
+impl MemberInsertion {
+    /// The member id, whichever way it came to be.
+    pub fn id(self) -> MemberId {
+        match self {
+            MemberInsertion::Existing(id) | MemberInsertion::Inserted(id) => id,
+        }
+    }
+
+    /// True iff this call actually grew the memo.
+    pub fn is_new(self) -> bool {
+        matches!(self, MemberInsertion::Inserted(_))
+    }
+}
+
 /// The memo arena: equivalence groups, their members, and the dedup
 /// index that keeps structurally identical members singletons.
 #[derive(Debug)]
@@ -232,7 +269,7 @@ impl Memo {
         group_id: GroupId,
         operator: Operator,
         children: Vec<GroupId>,
-    ) -> Result<MemberId, OptimizerError> {
+    ) -> Result<MemberInsertion, OptimizerError> {
         if group_id.index() >= self.groups.len() {
             return Err(OptimizerError::Memo(format!(
                 "GroupId {} out of bounds",
@@ -251,7 +288,7 @@ impl Memo {
 
         let key = MemoKey::new(&operator, &children);
         if let Some(&member_id) = self.dedup.get(&key) {
-            return Ok(member_id);
+            return Ok(MemberInsertion::Existing(member_id));
         }
 
         let member_id = self.members.len();
@@ -265,6 +302,15 @@ impl Memo {
             .members
             .push(MemberId::new(member_id as u32));
         self.dedup.insert(key, MemberId::new(member_id as u32));
-        Ok(MemberId::new(member_id as u32))
+        Ok(MemberInsertion::Inserted(MemberId::new(member_id as u32)))
+    }
+
+    /// TODO: group-wrapper insert — see the contract above.
+    pub fn insert_group(
+        &mut self,
+        operator: Operator,
+        children: Vec<GroupId>,
+    ) -> Result<(GroupId, MemberInsertion), OptimizerError> {
+        todo!("group-wrapper insert")
     }
 }

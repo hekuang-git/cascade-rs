@@ -122,7 +122,7 @@ fn add_member_lands_in_the_specified_group() {
     let gl = memo.add_plan(&scan_node("t1")).unwrap();
     let gr = memo.add_plan(&scan_node("t2")).unwrap();
 
-    let m = memo.add_member(g, join_op(), vec![gl, gr]).unwrap();
+    let m = memo.add_member(g, join_op(), vec![gl, gr]).unwrap().id();
     assert_eq!(memo.member(m).group, g);
     assert_eq!(memo.member(m).children, vec![gl, gr]);
     // the group now holds its original scan plus the rule-added join
@@ -134,8 +134,8 @@ fn identical_operator_and_children_dedup() {
     let mut memo = Memo::new();
     let g = memo.add_plan(&scan_node("t0")).unwrap();
 
-    let a = memo.add_member(g, scan_op("t1"), vec![]).unwrap();
-    let b = memo.add_member(g, scan_op("t1"), vec![]).unwrap();
+    let a = memo.add_member(g, scan_op("t1"), vec![]).unwrap().id();
+    let b = memo.add_member(g, scan_op("t1"), vec![]).unwrap().id();
 
     assert_eq!(a, b);
     assert_eq!(memo.group(g).members.len(), 2);
@@ -148,8 +148,8 @@ fn dedup_is_sensitive_to_children() {
     let c0 = memo.add_plan(&scan_node("t1")).unwrap();
     let c1 = memo.add_plan(&scan_node("t2")).unwrap();
 
-    let a = memo.add_member(g, join_op(), vec![c0, c1]).unwrap();
-    let b = memo.add_member(g, join_op(), vec![c1, c0]).unwrap();
+    let a = memo.add_member(g, join_op(), vec![c0, c1]).unwrap().id();
+    let b = memo.add_member(g, join_op(), vec![c1, c0]).unwrap().id();
 
     // same operator, different child order: distinct members
     assert_ne!(a, b);
@@ -161,12 +161,12 @@ fn dedup_is_sensitive_to_operator() {
     let mut memo = Memo::new();
     let g = memo.add_plan(&scan_node("t0")).unwrap();
 
-    let a = memo.add_member(g, scan_op("t1"), vec![]).unwrap();
-    let b = memo.add_member(g, scan_op("t2"), vec![]).unwrap();
+    let a = memo.add_member(g, scan_op("t1"), vec![]).unwrap().id();
+    let b = memo.add_member(g, scan_op("t2"), vec![]).unwrap().id();
     assert_ne!(a, b);
 
     // logical vs physical arm of the unified enum: never dedups
-    let c = memo.add_member(g, seq_scan_op("t1"), vec![]).unwrap();
+    let c = memo.add_member(g, seq_scan_op("t1"), vec![]).unwrap().id();
     assert_ne!(a, c);
     assert_eq!(memo.group(g).members.len(), 4);
 }
@@ -181,8 +181,8 @@ fn dedup_is_sensitive_to_predicate() {
             predicate: Expr::Literal(LiteralExpr { value: v.into() }),
         }))
     };
-    let a = memo.add_member(g, mk(1), vec![]).unwrap();
-    let b = memo.add_member(g, mk(2), vec![]).unwrap();
+    let a = memo.add_member(g, mk(1), vec![]).unwrap().id();
+    let b = memo.add_member(g, mk(2), vec![]).unwrap().id();
 
     assert_ne!(a, b);
     assert_eq!(memo.group(g).members.len(), 3);

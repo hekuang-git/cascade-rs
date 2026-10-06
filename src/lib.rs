@@ -16,3 +16,4 @@ pub mod id;
 pub mod memo;
 pub mod plan;
 pub mod register;
+pub mod rule;
