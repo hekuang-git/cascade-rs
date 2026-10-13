@@ -125,11 +125,12 @@
 //!   order compile.
 //! - Placeholder stubs below, to be replaced.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::error::OptimizerError;
 use crate::id::{GroupId, MemberId};
-use crate::plan::{Operator, PlanNode};
+use crate::plan::{LogicOp, Operator, PlanNode};
+use crate::table::{TableId, TableRegistry, TableSet};
 
 mod group;
 mod member;
@@ -196,13 +197,15 @@ impl MemberInsertion {
     }
 }
 
-/// The memo arena: equivalence groups, their members, and the dedup
-/// index that keeps structurally identical members singletons.
+/// The memo arena: equivalence groups, their members, the dedup index
+/// that keeps structurally identical members singletons, and the
+/// relation-key interner that turns scan names into dense ids.
 #[derive(Debug)]
 pub struct Memo {
     groups: Vec<Group>,
     members: Vec<Member>,
     dedup: HashMap<MemoKey, MemberId>,
+    tables: TableRegistry,
 }
 
 impl Default for Memo {
@@ -217,6 +220,7 @@ impl Memo {
             groups: Vec::new(),
             members: Vec::new(),
             dedup: HashMap::new(),
+            tables: TableRegistry::new(),
         }
     }
 
@@ -240,6 +244,50 @@ impl Memo {
     /// assertions in tests ("binding this plan must not grow the memo").
     pub fn group_count(&self) -> usize {
         self.groups.len()
+    }
+
+    /// The memo's relation-key interner.
+    pub fn tables(&self) -> &TableRegistry {
+        &self.tables
+    }
+
+    /// Intern a relation key (idempotent), returning its dense id.
+    pub fn intern_table(&mut self, key: &str) -> TableId {
+        self.tables.intern(key)
+    }
+
+    /// The dense id of `key`, if it has been interned.
+    pub fn table_id(&self, key: &str) -> Option<TableId> {
+        self.tables.id_of(key)
+    }
+
+    /// The set of tables the logical members under `group` can produce:
+    /// the union of every `Scan` reachable through their children.
+    ///
+    /// Computed on demand and cycle-safe; a group whose members add a
+    /// new scan later naturally reports a bigger set next time.
+    pub fn tables_of(&self, group: GroupId) -> TableSet {
+        let mut visited = HashSet::new();
+        let mut out = TableSet::new();
+        self.collect_tables(group, &mut visited, &mut out);
+        out
+    }
+
+    fn collect_tables(&self, group: GroupId, visited: &mut HashSet<GroupId>, out: &mut TableSet) {
+        if !visited.insert(group) {
+            return;
+        }
+        for &member in &self.group(group).members {
+            let m = self.member(member);
+            if let Operator::Logic(LogicOp::Scan(scan)) = &m.operator
+                && let Some(id) = self.tables.id_of(&scan.table)
+            {
+                out.insert(id);
+            }
+            for &child in &m.children {
+                self.collect_tables(child, visited, out);
+            }
+        }
     }
 
     pub fn add_plan(&mut self, plan: &PlanNode<Operator>) -> Result<GroupId, OptimizerError> {
