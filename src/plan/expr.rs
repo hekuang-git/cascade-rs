@@ -63,6 +63,10 @@ pub enum BinaryKind {
 }
 
 /// Column reference: `table.name`.
+///
+/// `table` is a relation key, not a bare table name — same convention
+/// as `ScanOp::table`: the producer emits one unique key per range
+/// instance, alias-qualified when the same table appears twice.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ColumnExpr {
     pub table: String,
@@ -90,4 +94,40 @@ pub enum Expr {
     Binary(BinaryExpr),
     Column(ColumnExpr),
     Literal(LiteralExpr),
+}
+
+impl Expr {
+    /// A column reference.
+    pub fn column(table: impl Into<String>, name: impl Into<String>) -> Self {
+        Self::Column(ColumnExpr {
+            table: table.into(),
+            name: name.into(),
+        })
+    }
+
+    /// A literal constant (anything serde_json can hold).
+    pub fn literal(value: impl Into<serde_json::Value>) -> Self {
+        Self::Literal(LiteralExpr {
+            value: value.into(),
+        })
+    }
+
+    /// `kind(left, right)`.
+    pub fn binary(kind: BinaryKind, left: Expr, right: Expr) -> Self {
+        Self::Binary(BinaryExpr {
+            kind,
+            left: Box::new(left),
+            right: Box::new(right),
+        })
+    }
+
+    /// `left AND right`.
+    pub fn and(left: Expr, right: Expr) -> Self {
+        Self::binary(BinaryKind::And, left, right)
+    }
+
+    /// `left = right`.
+    pub fn eq(left: Expr, right: Expr) -> Self {
+        Self::binary(BinaryKind::Eq, left, right)
+    }
 }

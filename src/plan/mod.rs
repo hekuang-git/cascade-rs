@@ -70,3 +70,55 @@ pub struct PlanNode<Op> {
     #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<PlanNode<Op>>,
 }
+
+impl Operator {
+    /// Wrap a logical operator.
+    pub fn logic(op: LogicOp) -> Self {
+        Self::Logic(op)
+    }
+
+    /// Wrap a physical operator.
+    pub fn physical(op: PhysicalOp) -> Self {
+        Self::Physical(op)
+    }
+}
+
+impl<Op> PlanNode<Op> {
+    /// A node with explicit children.
+    pub fn new(op: Op, children: Vec<PlanNode<Op>>) -> Self {
+        Self { op, children }
+    }
+
+    /// A childless node.
+    pub fn leaf(op: Op) -> Self {
+        Self {
+            op,
+            children: Vec::new(),
+        }
+    }
+}
+
+/// Constructor shortcuts for logical plans — collapse the
+/// `PlanNode → LogicOp → payload` nesting into one call.
+impl PlanNode<LogicOp> {
+    pub fn scan(table: impl Into<String>) -> Self {
+        Self::leaf(LogicOp::scan(table))
+    }
+
+    pub fn filter(child: PlanNode<LogicOp>, predicate: Expr) -> Self {
+        Self::new(LogicOp::filter(predicate), vec![child])
+    }
+
+    pub fn project(child: PlanNode<LogicOp>, outputs: Vec<Expr>) -> Self {
+        Self::new(LogicOp::project(outputs), vec![child])
+    }
+
+    pub fn join(
+        left: PlanNode<LogicOp>,
+        right: PlanNode<LogicOp>,
+        join_type: JoinType,
+        predicate: Expr,
+    ) -> Self {
+        Self::new(LogicOp::join(join_type, predicate), vec![left, right])
+    }
+}

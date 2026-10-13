@@ -49,3 +49,27 @@ pub enum PhysicalOp {
         outputs: Vec<Expr>,
     },
 }
+
+impl PhysicalOp {
+    pub fn hash_join(join_type: JoinType) -> Self {
+        Self::HashJoin { join_type }
+    }
+
+    pub fn nested_loop_join(join_type: JoinType) -> Self {
+        Self::NestedLoopJoin { join_type }
+    }
+
+    pub fn seq_scan(table: impl Into<String>) -> Self {
+        Self::SeqScan {
+            table: table.into(),
+        }
+    }
+
+    pub fn filter(predicate: Expr) -> Self {
+        Self::Filter { predicate }
+    }
+
+    pub fn project(outputs: Vec<Expr>) -> Self {
+        Self::Project { outputs }
+    }
+}

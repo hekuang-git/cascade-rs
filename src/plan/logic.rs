@@ -52,7 +52,16 @@ pub struct FilterOp {
     pub predicate: Expr,
 }
 
-/// Payload of a logical scan: the source table.
+/// Payload of a logical scan: the source relation.
+///
+/// `table` is a RELATION KEY, not necessarily a bare table name: the
+/// producer (everything before the optimizer) is expected to emit one
+/// unique key per range instance — alias-qualified if needed (`t1#0`,
+/// `t1#1` for a self-join). The memo interns keys into dense
+/// `TableId`s at registration, so analysis and rules never compare
+/// strings. When a real catalog lands, this field becomes a `TableId`
+/// and JSON parsing moves behind a wire type; analysis code already
+/// speaks ids, so that migration is mechanical.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScanOp {
     pub table: String,
@@ -74,7 +83,56 @@ pub enum LogicOp {
     Project(ProjectOp),
 }
 
+impl ScanOp {
+    /// Scan a relation key.
+    pub fn new(table: impl Into<String>) -> Self {
+        Self {
+            table: table.into(),
+        }
+    }
+}
+
+impl FilterOp {
+    /// Filter by `predicate`.
+    pub fn new(predicate: Expr) -> Self {
+        Self { predicate }
+    }
+}
+
+impl JoinOp {
+    /// Join with the given flavor and condition.
+    pub fn new(join_type: JoinType, predicate: Expr) -> Self {
+        Self {
+            join_type,
+            predicate,
+        }
+    }
+}
+
+impl ProjectOp {
+    /// Project `outputs`.
+    pub fn new(outputs: Vec<Expr>) -> Self {
+        Self { outputs }
+    }
+}
+
 impl LogicOp {
+    pub fn scan(table: impl Into<String>) -> Self {
+        Self::Scan(ScanOp::new(table))
+    }
+
+    pub fn filter(predicate: Expr) -> Self {
+        Self::Filter(FilterOp::new(predicate))
+    }
+
+    pub fn join(join_type: JoinType, predicate: Expr) -> Self {
+        Self::Join(JoinOp::new(join_type, predicate))
+    }
+
+    pub fn project(outputs: Vec<Expr>) -> Self {
+        Self::Project(ProjectOp::new(outputs))
+    }
+
     pub fn expected_child_count(&self) -> usize {
         match self {
             LogicOp::Scan(_) => 0,
