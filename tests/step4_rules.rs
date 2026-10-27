@@ -4,6 +4,9 @@
 //! `Rule` trait per the contracts in its header. Make them green, then
 //! commit.
 
+use std::sync::Arc;
+
+use cascades_rs::catalog::Catalog;
 use cascades_rs::memo::Memo;
 use cascades_rs::plan::{
     BinaryExpr, BinaryKind, ColumnExpr, Expr, FilterOp, JoinOp, JoinType, LiteralExpr, LogicOp,
@@ -11,6 +14,14 @@ use cascades_rs::plan::{
 };
 use cascades_rs::register::register;
 use cascades_rs::rule::{FilterPushdown, JoinCommute, JoinToHashJoin, Rule, TrivialImplementation};
+
+fn new_memo() -> Memo {
+    Memo::new(Arc::new(Catalog::new()))
+}
+
+fn memo_for(plan: &PlanNode<LogicOp>) -> Memo {
+    Memo::new(Arc::new(Catalog::from_plan(plan)))
+}
 
 fn col(table: &str, name: &str) -> Expr {
     Expr::Column(ColumnExpr {
@@ -76,8 +87,9 @@ fn project_over(child: PlanNode<LogicOp>) -> PlanNode<LogicOp> {
 
 #[test]
 fn join_commute_adds_the_mirror_member() {
-    let mut memo = Memo::new();
-    let root = register(&join(scan("t1"), scan("t2")), &mut memo).unwrap();
+    let plan = join(scan("t1"), scan("t2"));
+    let mut memo = memo_for(&plan);
+    let root = register(&plan, &mut memo).unwrap();
     let join_member = memo.group(root).members[0];
     let rule = JoinCommute;
 
@@ -102,8 +114,9 @@ fn join_commute_adds_the_mirror_member() {
 
 #[test]
 fn join_commute_matches_only_join_members() {
-    let mut memo = Memo::new();
-    let root = register(&join(scan("t1"), scan("t2")), &mut memo).unwrap();
+    let plan = join(scan("t1"), scan("t2"));
+    let mut memo = memo_for(&plan);
+    let root = register(&plan, &mut memo).unwrap();
     let join_member = memo.group(root).members[0];
     let scan_member = memo.group(memo.member(join_member).children[0]).members[0];
     let rule = JoinCommute;
@@ -114,8 +127,8 @@ fn join_commute_matches_only_join_members() {
 
 #[test]
 fn filter_pushdown_pushes_single_side_conjunct() {
-    let mut memo = Memo::new();
     let plan = filter_over(join(scan("t1"), scan("t2")), eq(col("t1", "a"), lit(5)));
+    let mut memo = memo_for(&plan);
     let root = register(&plan, &mut memo).unwrap(); // filter group
     let filter_member = memo.group(root).members[0];
     let join_group = memo.member(filter_member).children[0];
@@ -160,11 +173,11 @@ fn filter_pushdown_pushes_single_side_conjunct() {
 
 #[test]
 fn filter_pushdown_keeps_mixed_conjuncts_above() {
-    let mut memo = Memo::new();
     let plan = filter_over(
         join(scan("t1"), scan("t2")),
         eq(col("t1", "a"), col("t2", "b")),
     );
+    let mut memo = memo_for(&plan);
     let root = register(&plan, &mut memo).unwrap();
     let filter_member = memo.group(root).members[0];
     let rule = FilterPushdown;
@@ -176,9 +189,9 @@ fn filter_pushdown_keeps_mixed_conjuncts_above() {
 
 #[test]
 fn filter_pushdown_splits_conjuncts_to_both_sides() {
-    let mut memo = Memo::new();
     let predicate = and(eq(col("t1", "a"), lit(5)), eq(col("t2", "b"), lit(7)));
     let plan = filter_over(join(scan("t1"), scan("t2")), predicate);
+    let mut memo = memo_for(&plan);
     let root = register(&plan, &mut memo).unwrap();
     let filter_member = memo.group(root).members[0];
     let join_group = memo.member(filter_member).children[0];
@@ -204,8 +217,9 @@ fn filter_pushdown_splits_conjuncts_to_both_sides() {
 
 #[test]
 fn join_to_hash_join_adds_the_physical_twin() {
-    let mut memo = Memo::new();
-    let root = register(&join(scan("t1"), scan("t2")), &mut memo).unwrap();
+    let plan = join(scan("t1"), scan("t2"));
+    let mut memo = memo_for(&plan);
+    let root = register(&plan, &mut memo).unwrap();
     let join_member = memo.group(root).members[0];
     let rule = JoinToHashJoin;
 
@@ -232,8 +246,8 @@ fn join_to_hash_join_adds_the_physical_twin() {
 
 #[test]
 fn trivial_implementations_cover_scan_filter_project() {
-    let mut memo = Memo::new();
     let plan = project_over(filter_over(scan("t1"), eq(col("t1", "a"), lit(5))));
+    let mut memo = memo_for(&plan);
     let root = register(&plan, &mut memo).unwrap();
     let rule = TrivialImplementation;
 
@@ -272,7 +286,7 @@ fn trivial_implementations_cover_scan_filter_project() {
 
 #[test]
 fn insert_group_dedups_to_the_existing_wrapper() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let inner = register(&scan("t1"), &mut memo).unwrap();
     let pred = eq(col("t1", "a"), lit(5));
     let op = Operator::Logic(LogicOp::Filter(FilterOp {

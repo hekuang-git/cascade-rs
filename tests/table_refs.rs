@@ -1,9 +1,16 @@
 //! Table identity, table sets, and expression table references.
 
+use std::sync::Arc;
+
+use cascades_rs::catalog::Catalog;
 use cascades_rs::memo::Memo;
 use cascades_rs::plan::{Expr, JoinType, PlanNode};
 use cascades_rs::register::register;
 use cascades_rs::table::{TableId, TableRegistry, TableSet};
+
+fn memo_for(plan: &cascades_rs::plan::PlanNode<cascades_rs::plan::LogicOp>) -> Memo {
+    Memo::new(Arc::new(Catalog::from_plan(plan)))
+}
 
 fn col(table: &str, name: &str) -> Expr {
     Expr::column(table, name)
@@ -103,13 +110,13 @@ fn unknown_table_refs_are_ignored() {
 
 #[test]
 fn memo_collects_group_tables() {
-    let mut memo = Memo::new();
     let plan = PlanNode::join(
         PlanNode::scan("t1"),
         PlanNode::scan("t2"),
         JoinType::Inner,
         eq(col("t1", "id"), col("t2", "t1_id")),
     );
+    let mut memo = memo_for(&plan);
     let root = register(&plan, &mut memo).unwrap();
 
     let t1 = memo.table_id("t1").expect("register interns scan keys");
@@ -127,13 +134,13 @@ fn memo_collects_group_tables() {
 #[test]
 fn pushdown_classification_is_a_subset_check() {
     // the shape FilterPushdown will use: conjunct refs vs each side
-    let mut memo = Memo::new();
     let plan = PlanNode::join(
         PlanNode::scan("t1"),
         PlanNode::scan("t2"),
         JoinType::Inner,
         eq(col("t1", "id"), col("t2", "t1_id")),
     );
+    let mut memo = memo_for(&plan);
     let root = register(&plan, &mut memo).unwrap();
     let sides = memo.member(memo.group(root).members[0]).children.clone();
     let (left, right) = (memo.tables_of(sides[0]), memo.tables_of(sides[1]));

@@ -79,19 +79,11 @@ fn to_operator_plan(node: &PlanNode<LogicOp>) -> PlanNode<Operator> {
 
 /// Validate the plan, then register it with the memo. Returns the root
 /// group. On validation failure the memo is untouched.
+///
+/// Relation keys must already be interned in the memo's catalog — build
+/// it with [`Catalog::from_plan`](crate::catalog::Catalog::from_plan)
+/// before creating the memo.
 pub fn register(plan: &PlanNode<LogicOp>, memo: &mut Memo) -> Result<GroupId, OptimizerError> {
     validate(plan)?;
-    intern_scans(plan, memo);
     memo.add_plan(&to_operator_plan(plan))
-}
-
-/// Give every scan's relation key a dense id up front, so analysis
-/// later only ever compares numbers.
-fn intern_scans(plan: &PlanNode<LogicOp>, memo: &mut Memo) {
-    if let LogicOp::Scan(scan) = &plan.op {
-        memo.intern_table(&scan.table);
-    }
-    for child in &plan.children {
-        intern_scans(child, memo);
-    }
 }

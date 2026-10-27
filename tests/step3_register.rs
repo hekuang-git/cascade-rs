@@ -4,12 +4,19 @@
 //! contract in its header. Make them green, then commit.
 
 use cascades_rs::error::OptimizerError;
+use std::sync::Arc;
+
+use cascades_rs::catalog::Catalog;
 use cascades_rs::memo::Memo;
 use cascades_rs::plan::{
     BinaryExpr, BinaryKind, ColumnExpr, Expr, FilterOp, JoinOp, JoinType, LogicOp, PlanNode,
     ProjectOp, ScanOp,
 };
 use cascades_rs::register::{register, validate};
+
+fn new_memo() -> Memo {
+    Memo::new(Arc::new(Catalog::new()))
+}
 
 fn col(table: &str, name: &str) -> Expr {
     Expr::Column(ColumnExpr {
@@ -124,7 +131,7 @@ fn validate_rejects_project_without_child() {
 
 #[test]
 fn register_registers_a_join_plan_bottom_up() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let plan = join(filter(scan("t1")), scan("t2"));
     let root = register(&plan, &mut memo).unwrap();
 
@@ -145,7 +152,7 @@ fn register_registers_a_join_plan_bottom_up() {
 
 #[test]
 fn register_is_deduplicated_across_calls() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let plan = join(filter(scan("t1")), scan("t2"));
 
     let first = register(&plan, &mut memo).unwrap();
@@ -161,7 +168,7 @@ fn register_is_deduplicated_across_calls() {
 
 #[test]
 fn register_shares_subtrees_across_different_plans() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let a = register(&join(scan("t1"), scan("t2")), &mut memo).unwrap();
     let b = register(&join(scan("t1"), scan("t3")), &mut memo).unwrap();
 
@@ -175,7 +182,7 @@ fn register_shares_subtrees_across_different_plans() {
 
 #[test]
 fn register_accepts_project_over_scan() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let root = register(&project(scan("t1")), &mut memo).unwrap();
 
     assert_eq!(memo.group_count(), 2);
@@ -185,7 +192,7 @@ fn register_accepts_project_over_scan() {
 
 #[test]
 fn register_failure_leaves_memo_untouched() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
 
     // seed the memo with one valid plan
     let good = register(&scan("t1"), &mut memo).unwrap();

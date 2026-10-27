@@ -3,12 +3,19 @@
 //! Intentionally RED until `src/memo/mod.rs` is implemented per the
 //! contract in its header. Make them green, then commit.
 
+use std::sync::Arc;
+
+use cascades_rs::catalog::Catalog;
 use cascades_rs::id::GroupId;
 use cascades_rs::memo::{Memo, canonical_fingerprint};
 use cascades_rs::plan::{
     BinaryExpr, BinaryKind, ColumnExpr, Expr, FilterOp, JoinOp, JoinType, LiteralExpr, LogicOp,
     Operator, PhysicalOp, PlanNode, ScanOp,
 };
+
+fn new_memo() -> Memo {
+    Memo::new(Arc::new(Catalog::new()))
+}
 
 fn col(table: &str, name: &str) -> Expr {
     Expr::Column(ColumnExpr {
@@ -65,7 +72,7 @@ fn join_op() -> Operator {
 
 #[test]
 fn deep_insert_creates_groups_bottom_up() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let root = memo
         .add_plan(&join_node(scan_node("t1"), scan_node("t2")))
         .unwrap();
@@ -81,7 +88,7 @@ fn deep_insert_creates_groups_bottom_up() {
 
 #[test]
 fn deep_insert_reuses_existing_child_groups() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let t1 = memo.add_plan(&scan_node("t1")).unwrap();
 
     // a join over (t1, t2) must find the ALREADY-BOUND t1 group
@@ -96,7 +103,7 @@ fn deep_insert_reuses_existing_child_groups() {
 
 #[test]
 fn deep_insert_dedups_identical_plans() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let a = memo.add_plan(&scan_node("t1")).unwrap();
     let b = memo.add_plan(&scan_node("t1")).unwrap();
 
@@ -106,7 +113,7 @@ fn deep_insert_dedups_identical_plans() {
 
 #[test]
 fn member_links_back_to_its_group() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let g = memo.add_plan(&scan_node("t1")).unwrap();
     let m = memo.group(g).members[0];
 
@@ -117,7 +124,7 @@ fn member_links_back_to_its_group() {
 
 #[test]
 fn add_member_lands_in_the_specified_group() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let g = memo.add_plan(&scan_node("t9")).unwrap();
     let gl = memo.add_plan(&scan_node("t1")).unwrap();
     let gr = memo.add_plan(&scan_node("t2")).unwrap();
@@ -131,7 +138,7 @@ fn add_member_lands_in_the_specified_group() {
 
 #[test]
 fn identical_operator_and_children_dedup() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let g = memo.add_plan(&scan_node("t0")).unwrap();
 
     let a = memo.add_member(g, scan_op("t1"), vec![]).unwrap().id();
@@ -143,7 +150,7 @@ fn identical_operator_and_children_dedup() {
 
 #[test]
 fn dedup_is_sensitive_to_children() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let g = memo.add_plan(&scan_node("t0")).unwrap();
     let c0 = memo.add_plan(&scan_node("t1")).unwrap();
     let c1 = memo.add_plan(&scan_node("t2")).unwrap();
@@ -158,7 +165,7 @@ fn dedup_is_sensitive_to_children() {
 
 #[test]
 fn dedup_is_sensitive_to_operator() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let g = memo.add_plan(&scan_node("t0")).unwrap();
 
     let a = memo.add_member(g, scan_op("t1"), vec![]).unwrap().id();
@@ -173,7 +180,7 @@ fn dedup_is_sensitive_to_operator() {
 
 #[test]
 fn dedup_is_sensitive_to_predicate() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let g = memo.add_plan(&scan_node("t0")).unwrap();
 
     let mk = |v: i64| {
@@ -209,7 +216,7 @@ fn fingerprint_is_canonical_string() {
 
 #[test]
 fn dangling_ids_are_rejected() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let g = memo.add_plan(&scan_node("t1")).unwrap();
 
     // unknown target group
@@ -228,7 +235,7 @@ fn dangling_ids_are_rejected() {
 
 #[test]
 fn mutators_allow_in_place_updates() {
-    let mut memo = Memo::new();
+    let mut memo = new_memo();
     let g = memo.add_plan(&scan_node("t1")).unwrap();
     let m = memo.group(g).members[0];
 

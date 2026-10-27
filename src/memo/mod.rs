@@ -126,7 +126,9 @@
 //! - Placeholder stubs below, to be replaced.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use crate::catalog::Catalog;
 use crate::error::OptimizerError;
 use crate::id::{GroupId, MemberId};
 use crate::plan::{LogicOp, Operator, PlanNode};
@@ -198,29 +200,26 @@ impl MemberInsertion {
 }
 
 /// The memo arena: equivalence groups, their members, the dedup index
-/// that keeps structurally identical members singletons, and the
-/// relation-key interner that turns scan names into dense ids.
+/// that keeps structurally identical members singletons, and a
+/// read-only handle to the query's [`Catalog`].
 #[derive(Debug)]
 pub struct Memo {
     groups: Vec<Group>,
     members: Vec<Member>,
     dedup: HashMap<MemoKey, MemberId>,
-    tables: TableRegistry,
-}
-
-impl Default for Memo {
-    fn default() -> Self {
-        Self::new()
-    }
+    catalog: Arc<Catalog>,
 }
 
 impl Memo {
-    pub fn new() -> Self {
+    /// A memo over `catalog`. The catalog must already contain every
+    /// relation key the plans to be registered will mention — build it
+    /// with [`Catalog::from_plan`] (or `intern_plan`) first.
+    pub fn new(catalog: Arc<Catalog>) -> Self {
         Memo {
             groups: Vec::new(),
             members: Vec::new(),
             dedup: HashMap::new(),
-            tables: TableRegistry::new(),
+            catalog,
         }
     }
 
@@ -246,19 +245,19 @@ impl Memo {
         self.groups.len()
     }
 
-    /// The memo's relation-key interner.
+    /// The query's catalog.
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
+    /// The catalog's relation-key interner.
     pub fn tables(&self) -> &TableRegistry {
-        &self.tables
+        self.catalog.tables()
     }
 
-    /// Intern a relation key (idempotent), returning its dense id.
-    pub fn intern_table(&mut self, key: &str) -> TableId {
-        self.tables.intern(key)
-    }
-
-    /// The dense id of `key`, if it has been interned.
+    /// The dense id of `key`, if the catalog has interned it.
     pub fn table_id(&self, key: &str) -> Option<TableId> {
-        self.tables.id_of(key)
+        self.catalog.id_of(key)
     }
 
     /// The set of tables the logical members under `group` can produce:
@@ -280,7 +279,7 @@ impl Memo {
         for &member in &self.group(group).members {
             let m = self.member(member);
             if let Operator::Logic(LogicOp::Scan(scan)) = &m.operator
-                && let Some(id) = self.tables.id_of(&scan.table)
+                && let Some(id) = self.catalog.id_of(&scan.table)
             {
                 out.insert(id);
             }

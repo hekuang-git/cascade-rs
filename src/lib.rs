@@ -11,6 +11,7 @@
 //! Build order (see README): plan types -> memo -> register -> rules ->
 //! optimizer -> scheduler -> workers -> extractor.
 
+pub mod catalog;
 pub mod error;
 pub mod id;
 pub mod memo;
