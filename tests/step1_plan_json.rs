@@ -106,6 +106,7 @@ fn physical_plan_round_trips() {
     {
       "op": "hash_join",
       "join_type": "inner",
+      "predicate": { "type": "literal", "value": true },
       "children": [
         { "op": "seq_scan", "table": "t1" },
         {
@@ -116,7 +117,13 @@ fn physical_plan_round_trips() {
       ]
     }"#;
     let plan: PlanNode<PhysicalOp> = serde_json::from_str(json).unwrap();
-    assert!(matches!(plan.op, PhysicalOp::HashJoin { .. }));
+    assert!(matches!(
+        plan.op,
+        PhysicalOp::HashJoin {
+            join_type: JoinType::Inner,
+            ..
+        }
+    ));
     assert_eq!(plan.children.len(), 2);
 
     let back: PlanNode<PhysicalOp> =

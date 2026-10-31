@@ -65,6 +65,12 @@ use crate::error::OptimizerError;
 use crate::id::MemberId;
 use crate::memo::Memo;
 
+pub mod exploration;
+pub mod implementation;
+
+pub use exploration::{FilterPushdown, JoinCommute};
+pub use implementation::{JoinToHashJoin, TrivialImplementation};
+
 /// Exploration vs implementation — the driver runs Exploration rules to
 /// a fixpoint and Implementation rules once per member afterwards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,15 +90,3 @@ pub trait Rule {
 }
 
 // TODO: the four rules — see the contracts above.
-
-/// TODO: swap the children of an inner join.
-pub struct JoinCommute;
-
-/// TODO: push single-side filter conjuncts below a join.
-pub struct FilterPushdown;
-
-/// TODO: logic join → physical hash join.
-pub struct JoinToHashJoin;
-
-/// TODO: 1:1 physical twins for scan/filter/project.
-pub struct TrivialImplementation;

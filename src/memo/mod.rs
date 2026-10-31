@@ -31,99 +31,32 @@
 //! trees whose `Literal` arm holds `serde_json::Value`, which has no
 //! `Hash` impl (floats), so the serialized form is keyed instead.
 //!
-//! # TODO: Step 2 — implement per this contract
+//! # Layout
 //!
-//! ```text
-//! pub struct Group {
-//!     id: GroupId,                // == index in the groups arena
-//!     members: Vec<MemberId>,     // members, in insertion order
-//! }
+//! `Group { id, members }` and `Member { id, group, operator, children }`
+//! live in separate arenas; the backpointer plus the group's member list
+//! give both directions. Three insert paths:
 //!
-//! pub struct Member {
-//!     id: MemberId,               // == index in the members arena
-//!     group: GroupId,             // owning group (backpointer)
-//!     operator: Operator,         // Logic or Physical payload
-//!     children: Vec<GroupId>,     // child groups, left to right
-//! }
+//! - [`Memo::add_plan`] — deep bind (db3 `DeepEnqueLogic`, target NULL):
+//!   children resolve bottom-up, then the node dedups or births a group.
+//! - [`Memo::add_member`] — targeted insert (db3 target != NULL): the
+//!   path rules use; returns [`MemberInsertion`] so callers know whether
+//!   the memo grew.
+//! - [`Memo::insert_group`] — wrapper birth (db3 `TryInsertGroup`): rules
+//!   that need an intermediate group (a pushed-down filter between a
+//!   join and its input).
 //!
-//! pub struct Memo {
-//!     groups: Vec<Group>,
-//!     members: Vec<Member>,
-//!     dedup: HashMap<MemoKey, MemberId>,
-//! }
+//! There is deliberately no `add_group()`: a group is only ever born
+//! holding its first member. An empty group is an invariant violation —
+//! extraction would have nothing to pick.
 //!
-//! /// Dedup identity: the node's fingerprint string (children appear
-//! /// nowhere in it) plus the children, as ids only.
-//! #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-//! pub struct MemoKey { fingerprint: String, children: Vec<GroupId> }
+//! # Table identity
 //!
-//! impl Memo {
-//!     pub fn new() -> Self;
-//!
-//!     /// Deep insert (db3: `DeepEnqueLogic` with `target == nullptr`).
-//!     /// Binds a whole plan subtree bottom-up: every child subtree
-//!     /// becomes — or dedup-reuses — its group, and groups are only
-//!     /// ever born holding their first member. Returns the root group.
-//!     pub fn add_plan(&mut self, plan: &PlanNode<Operator>)
-//!         -> Result<GroupId, OptimizerError>;
-//!
-//!     /// Targeted insert (db3: `DeepEnqueLogic` with `target != nullptr`)
-//!     /// — the path rules use: put `operator` with already-bound
-//!     /// `children` into the EXISTING `group`. Dedup on
-//!     /// (fingerprint, children): a hit returns Existing (no second
-//!     /// member is added), a miss Inserted — rules need the distinction
-//!     /// as their termination signal. Fails with OptimizerError::Memo
-//!     /// when `group` or any child id is out of bounds — dangling ids
-//!     /// are memo corruption, reported, not silently tolerated; and a
-//!     /// failed call must not leave anything half-inserted (validate
-//!     /// *before* mutating).
-//!     pub fn add_member(
-//!         &mut self,
-//!         group: GroupId,
-//!         operator: Operator,
-//!         children: Vec<GroupId>,
-//!     ) -> Result<MemberInsertion, OptimizerError>;
-//!
-//!     /// Group-wrapper insert (db3: `TryInsertGroup`): rules create
-//!     /// intermediate groups, e.g. a pushed-down filter sitting between
-//!     /// a join and its input. Dedup on (fingerprint, children): a hit
-//!     /// returns the group of the existing member (no duplicate
-//!     /// wrapper), a miss births a new group holding this member.
-//!     pub fn insert_group(
-//!         &mut self,
-//!         operator: Operator,
-//!         children: Vec<GroupId>,
-//!     ) -> Result<(GroupId, MemberInsertion), OptimizerError>;
-//!
-//!     /// Index-style accessors: a bad id is a caller bug, same contract
-//!     /// as slicing a Vec out of bounds (panic, not Option/Result).
-//!     pub fn group(&self, id: GroupId) -> &Group;
-//!     pub fn group_mut(&mut self, id: GroupId) -> &mut Group;
-//!     pub fn member(&self, id: MemberId) -> &Member;
-//!     pub fn member_mut(&mut self, id: MemberId) -> &mut Member;
-//! }
-//! ```
-//!
-//! Notes:
-//! - There is deliberately NO `add_group()`. In db3 a group is only ever
-//!   born inside `TryInsertGroup`, holding its first member — an empty
-//!   group is an invariant violation (extraction would have nothing to
-//!   pick). Groups come into existence through `add_plan`, or already
-//!   exist when a rule calls `add_member`.
-//! - `add_plan` takes `&PlanNode<Operator>` — the unified-operator tree
-//!   form; import `PlanNode` from `crate::plan` when implementing it.
-//!   Step 3's register feeds it the parsed JSON plan.
-//! - Public fields, no getters — internal data structure; accessor
-//!   methods would be ceremony. (Step 7 revisits visibility when fields
-//!   move behind locks.)
-//! - The `id` field duplicates the arena index on purpose: backpointers
-//!   stay cheap and Debug output stays readable.
-//! - Derive `Debug` (+ `Clone` where it comes free) per the coding rules.
-//! - Expect the borrow checker here: the dedup lookup wants `&self` while
-//!   the method holds `&mut self`. Sequence the borrows — build the key,
-//!   look up (read borrow ends), then mutate. NLL makes the straightforward
-//!   order compile.
-//! - Placeholder stubs below, to be replaced.
+//! Scan names are relation keys, not bare table names (see
+//! `ScanOp::table`). [`Memo::intern_table`] maps them to dense
+//! [`TableId`]s; [`Memo::tables_of`] answers "which tables can this
+//! group produce?" as a [`TableSet`], computed on demand by walking the
+//! logical members' children.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -355,9 +288,22 @@ impl Memo {
     /// TODO: group-wrapper insert — see the contract above.
     pub fn insert_group(
         &mut self,
-        operator: Operator,
+        logic_op: LogicOp,
         children: Vec<GroupId>,
     ) -> Result<(GroupId, MemberInsertion), OptimizerError> {
-        todo!("group-wrapper insert")
+        let operator = Operator::Logic(logic_op);
+        let key = MemoKey::new(&operator, &children);
+        if let Some(&member_id) = self.dedup.get(&key) {
+            let group_id = self.member(member_id).group;
+            return Ok((group_id, MemberInsertion::Existing(member_id)));
+        }
+
+        let group_id = GroupId::new(self.groups.len() as u32);
+        self.groups.push(Group {
+            id: group_id,
+            members: Vec::new(),
+        });
+        let insertion = self.add_member(group_id, operator, children)?;
+        Ok((group_id, insertion))
     }
 }

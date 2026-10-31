@@ -8,10 +8,7 @@ use std::sync::Arc;
 
 use cascades_rs::catalog::Catalog;
 use cascades_rs::memo::Memo;
-use cascades_rs::plan::{
-    BinaryExpr, BinaryKind, ColumnExpr, Expr, FilterOp, JoinOp, JoinType, LiteralExpr, LogicOp,
-    Operator, PhysicalOp, PlanNode, ProjectOp, ScanOp,
-};
+use cascades_rs::plan::{Expr, FilterOp, JoinType, LogicOp, Operator, PhysicalOp, PlanNode};
 use cascades_rs::register::register;
 use cascades_rs::rule::{FilterPushdown, JoinCommute, JoinToHashJoin, Rule, TrivialImplementation};
 
@@ -24,65 +21,40 @@ fn memo_for(plan: &PlanNode<LogicOp>) -> Memo {
 }
 
 fn col(table: &str, name: &str) -> Expr {
-    Expr::Column(ColumnExpr {
-        table: table.into(),
-        name: name.into(),
-    })
+    Expr::column(table, name)
 }
 
 fn lit(v: i64) -> Expr {
-    Expr::Literal(LiteralExpr { value: v.into() })
+    Expr::literal(v)
 }
 
 fn eq(left: Expr, right: Expr) -> Expr {
-    Expr::Binary(BinaryExpr {
-        kind: BinaryKind::Eq,
-        left: Box::new(left),
-        right: Box::new(right),
-    })
+    Expr::eq(left, right)
 }
 
 fn and(left: Expr, right: Expr) -> Expr {
-    Expr::Binary(BinaryExpr {
-        kind: BinaryKind::And,
-        left: Box::new(left),
-        right: Box::new(right),
-    })
+    Expr::and(left, right)
 }
 
 fn scan(table: &str) -> PlanNode<LogicOp> {
-    PlanNode {
-        op: LogicOp::Scan(ScanOp {
-            table: table.into(),
-        }),
-        children: vec![],
-    }
+    PlanNode::scan(table)
 }
 
 fn join(left: PlanNode<LogicOp>, right: PlanNode<LogicOp>) -> PlanNode<LogicOp> {
-    PlanNode {
-        op: LogicOp::Join(JoinOp {
-            join_type: JoinType::Inner,
-            predicate: eq(col("t1", "id"), col("t2", "t1_id")),
-        }),
-        children: vec![left, right],
-    }
+    PlanNode::join(
+        left,
+        right,
+        JoinType::Inner,
+        eq(col("t1", "id"), col("t2", "t1_id")),
+    )
 }
 
 fn filter_over(child: PlanNode<LogicOp>, predicate: Expr) -> PlanNode<LogicOp> {
-    PlanNode {
-        op: LogicOp::Filter(FilterOp { predicate }),
-        children: vec![child],
-    }
+    PlanNode::filter(child, predicate)
 }
 
 fn project_over(child: PlanNode<LogicOp>) -> PlanNode<LogicOp> {
-    PlanNode {
-        op: LogicOp::Project(ProjectOp {
-            outputs: vec![col("t1", "id")],
-        }),
-        children: vec![child],
-    }
+    PlanNode::project(child, vec![col("t1", "id")])
 }
 
 #[test]
@@ -91,7 +63,7 @@ fn join_commute_adds_the_mirror_member() {
     let mut memo = memo_for(&plan);
     let root = register(&plan, &mut memo).unwrap();
     let join_member = memo.group(root).members[0];
-    let rule = JoinCommute;
+    let rule = JoinCommute {};
 
     assert!(rule.matches(&memo, join_member));
     assert!(rule.apply(&mut memo, join_member).unwrap());
@@ -119,7 +91,7 @@ fn join_commute_matches_only_join_members() {
     let root = register(&plan, &mut memo).unwrap();
     let join_member = memo.group(root).members[0];
     let scan_member = memo.group(memo.member(join_member).children[0]).members[0];
-    let rule = JoinCommute;
+    let rule = JoinCommute {};
 
     assert!(rule.matches(&memo, join_member));
     assert!(!rule.matches(&memo, scan_member));
@@ -137,7 +109,7 @@ fn filter_pushdown_pushes_single_side_conjunct() {
         .children
         .clone();
     let (left, right) = (join_children[0], join_children[1]);
-    let rule = FilterPushdown;
+    let rule = FilterPushdown {};
 
     assert!(rule.matches(&memo, filter_member));
     assert!(rule.apply(&mut memo, filter_member).unwrap());
@@ -180,7 +152,7 @@ fn filter_pushdown_keeps_mixed_conjuncts_above() {
     let mut memo = memo_for(&plan);
     let root = register(&plan, &mut memo).unwrap();
     let filter_member = memo.group(root).members[0];
-    let rule = FilterPushdown;
+    let rule = FilterPushdown {};
 
     assert!(rule.matches(&memo, filter_member));
     assert!(!rule.apply(&mut memo, filter_member).unwrap());
@@ -199,7 +171,7 @@ fn filter_pushdown_splits_conjuncts_to_both_sides() {
         .member(memo.group(join_group).members[0])
         .children
         .clone();
-    let rule = FilterPushdown;
+    let rule = FilterPushdown {};
 
     assert!(rule.apply(&mut memo, filter_member).unwrap());
 
@@ -221,7 +193,7 @@ fn join_to_hash_join_adds_the_physical_twin() {
     let mut memo = memo_for(&plan);
     let root = register(&plan, &mut memo).unwrap();
     let join_member = memo.group(root).members[0];
-    let rule = JoinToHashJoin;
+    let rule = JoinToHashJoin {};
 
     assert!(rule.matches(&memo, join_member));
     assert!(rule.apply(&mut memo, join_member).unwrap());
@@ -232,6 +204,7 @@ fn join_to_hash_join_adds_the_physical_twin() {
         memo.member(physical).operator,
         Operator::Physical(PhysicalOp::HashJoin {
             join_type: JoinType::Inner,
+            predicate: eq(col("t1", "id"), col("t2", "t1_id")),
         })
     );
     assert_eq!(
@@ -249,7 +222,7 @@ fn trivial_implementations_cover_scan_filter_project() {
     let plan = project_over(filter_over(scan("t1"), eq(col("t1", "a"), lit(5))));
     let mut memo = memo_for(&plan);
     let root = register(&plan, &mut memo).unwrap();
-    let rule = TrivialImplementation;
+    let rule = TrivialImplementation {};
 
     // walk down: project group, filter group, scan group
     let project_member = memo.group(root).members[0];
@@ -293,11 +266,15 @@ fn insert_group_dedups_to_the_existing_wrapper() {
         predicate: pred.clone(),
     }));
 
-    let (g1, ins1) = memo.insert_group(op.clone(), vec![inner]).unwrap();
+    let (g1, ins1) = memo
+        .insert_group(op.as_logic().unwrap().clone(), vec![inner])
+        .unwrap();
     assert!(ins1.is_new());
     assert_eq!(memo.group(g1).members.len(), 1);
 
-    let (g2, ins2) = memo.insert_group(op, vec![inner]).unwrap();
+    let (g2, ins2) = memo
+        .insert_group(op.into_logic().unwrap(), vec![inner])
+        .unwrap();
     assert!(!ins2.is_new());
     assert_eq!(g1, g2, "wrapper dedup reuses the existing member's group");
     assert_eq!(memo.group_count(), 2); // scan + one wrapper, not three
@@ -308,10 +285,10 @@ fn rules_are_object_safe_and_dispatchable() {
     // the driver holds heterogeneous rules behind dyn — this only
     // compiles if the trait is object-safe and every rule implements it
     let rules: Vec<Box<dyn Rule>> = vec![
-        Box::new(JoinCommute),
-        Box::new(FilterPushdown),
-        Box::new(JoinToHashJoin),
-        Box::new(TrivialImplementation),
+        Box::new(JoinCommute {}),
+        Box::new(FilterPushdown {}),
+        Box::new(JoinToHashJoin {}),
+        Box::new(TrivialImplementation {}),
     ];
     assert_eq!(rules.len(), 4);
     let _: Vec<&'static str> = rules.iter().map(|r| r.name()).collect();

@@ -1,22 +1,11 @@
 //! Physical (implementable) operators.
 //!
-//! Operators that can actually run. Unlike `LogicOp` (one payload struct
-//! per variant), these carry one or two fields each and stay as plain
-//! struct variants until a payload needs to be shared or referenced on
-//! its own.
-//!
-//! ```text
-//! #[serde(tag = "op", rename_all = "snake_case")]
-//! enum PhysicalOp {
-//!     SeqScan        { table: String },  // {"op":"seq_scan","table":"t1"}
-//!     Filter         { predicate: Expr },// residual filters that survived pushdown
-//!     HashJoin       { join_type: JoinType },
-//!     NestedLoopJoin { join_type: JoinType }, // fallback for non-equi joins
-//! }
-//! ```
-//!
-//! Same derives as `LogicOp`; `JoinType` / `Expr` come from the sibling
-//! modules (`logic`, `expr`).
+//! Self-contained payloads: every variant carries everything the final
+//! plan JSON needs, so extraction is a flat map and serde stays flat.
+//! Whatever a physical operator needs from its logical twin is CLONED
+//! at implementation time (see rule/implementation.rs) — no embedded
+//! logic node, no second source of truth that can drift from the
+//! group's logical members.
 
 use serde::{Deserialize, Serialize};
 
@@ -29,34 +18,38 @@ use super::logic::JoinType;
 pub enum PhysicalOp {
     /// Hash join. ALWAYS builds on its LEFT child — choosing the build
     /// side is JoinCommute's job, which is the whole point of this demo.
+    /// Carries the join condition so the output plan is complete.
     HashJoin {
         join_type: JoinType,
-    },
-    /// Nested-loop join: fallback for non-equi joins.
-    NestedLoopJoin {
-        join_type: JoinType,
-    },
-    /// Sequential table scan.
-    SeqScan {
-        table: String,
-    },
-    /// A filter that survived pushdown into the physical plan.
-    Filter {
         predicate: Expr,
     },
-
-    Project {
-        outputs: Vec<Expr>,
+    /// Nested-loop join: fallback for non-equi joins. Carries the join
+    /// condition for the same reason as HashJoin.
+    NestedLoopJoin {
+        join_type: JoinType,
+        predicate: Expr,
     },
+    /// Sequential table scan.
+    SeqScan { table: String },
+    /// A filter that survived pushdown into the physical plan.
+    Filter { predicate: Expr },
+    /// A projection carried into the physical plan.
+    Project { outputs: Vec<Expr> },
 }
 
 impl PhysicalOp {
-    pub fn hash_join(join_type: JoinType) -> Self {
-        Self::HashJoin { join_type }
+    pub fn hash_join(join_type: JoinType, predicate: Expr) -> Self {
+        Self::HashJoin {
+            join_type,
+            predicate,
+        }
     }
 
-    pub fn nested_loop_join(join_type: JoinType) -> Self {
-        Self::NestedLoopJoin { join_type }
+    pub fn nested_loop_join(join_type: JoinType, predicate: Expr) -> Self {
+        Self::NestedLoopJoin {
+            join_type,
+            predicate,
+        }
     }
 
     pub fn seq_scan(table: impl Into<String>) -> Self {

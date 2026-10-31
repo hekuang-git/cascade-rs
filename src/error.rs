@@ -43,6 +43,9 @@ pub enum OptimizerError {
     #[error("invalid plan: {0}")]
     InvalidPlan(#[from] InvalidPlanReason),
 
+    #[error("invalid member: {0}")]
+    InvalidMember(String),
+
     /// A memo internal invariant was violated (dedup mismatch, dangling
     /// id, ...).
     #[error("memo integrity error: {0}")]
