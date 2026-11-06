@@ -35,9 +35,9 @@
 
 use std::collections::HashMap;
 
+use super::table::TableSet;
 use crate::id::ExprId;
 use crate::plan::{BinaryKind, Expr};
-use crate::table::TableSet;
 
 /// One id per distinct expression structure.
 #[derive(Debug, Default)]

@@ -34,10 +34,20 @@
 //! - Both functions are pure tree walks except for the pool mutation;
 //!   no memo access.
 
-use crate::catalog::Catalog;
-use crate::expr_pool::ExprPool;
+use crate::context::PlanContext;
 use crate::id::ExprId;
+use crate::meta::Catalog;
 use crate::plan::{JsonExpr, JsonLogicOp, LogicOp, PlanNode};
+use crate::pools::ExprPool;
+
+/// Build the query context and lower `plan` into the bound form.
+/// The returned plan is ready for `register`.
+pub fn build(plan: &PlanNode<JsonLogicOp>) -> (PlanContext, PlanNode<LogicOp>) {
+    let catalog = Catalog::from_json_plan(plan);
+    let mut exprs = ExprPool::new();
+    let bound = lower_plan(plan, &mut exprs, &catalog);
+    (PlanContext::new(catalog, exprs), bound)
+}
 
 /// Lower one inline expression tree to a pooled id.
 pub fn lower_expr(expr: &JsonExpr, pool: &mut ExprPool, catalog: &Catalog) -> ExprId {

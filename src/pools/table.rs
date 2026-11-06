@@ -11,34 +11,8 @@
 //! this subtree produce?".
 
 use std::collections::HashMap;
-use std::fmt;
 
-/// Dense identifier of one relation instance within one memo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
-pub struct TableId(u32);
-
-impl TableId {
-    /// Wrap a raw id.
-    pub const fn new(raw: u32) -> Self {
-        Self(raw)
-    }
-
-    /// Usable directly as a `Vec` index.
-    pub const fn index(self) -> usize {
-        self.0 as usize
-    }
-
-    /// The raw id.
-    pub const fn raw(self) -> u32 {
-        self.0
-    }
-}
-
-impl fmt::Display for TableId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "T{}", self.0)
-    }
-}
+use crate::id::TableId;
 
 /// Relation-key interner for one memo.
 ///

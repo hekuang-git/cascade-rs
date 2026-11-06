@@ -61,12 +61,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::catalog::Catalog;
 use crate::context::PlanContext;
 use crate::error::OptimizerError;
-use crate::id::{ExprId, GroupId, MemberId};
+use crate::id::{ExprId, GroupId, MemberId, TableId};
+use crate::meta::Catalog;
 use crate::plan::{LogicOp, Operator, PlanNode};
-use crate::table::{TableId, TableRegistry, TableSet};
+use crate::pools::{TableRegistry, TableSet};
 
 mod group;
 mod member;
@@ -200,7 +200,7 @@ impl Memo {
     }
 
     /// The query's expression pool.
-    pub fn exprs(&self) -> &crate::expr_pool::ExprPool {
+    pub fn exprs(&self) -> &crate::pools::ExprPool {
         self.ctx.exprs()
     }
 

@@ -4,8 +4,8 @@
 
 use std::sync::OnceLock;
 
-use cascades_rs::catalog::Catalog;
-use cascades_rs::table::TableId;
+use cascades_rs::id::TableId;
+use cascades_rs::meta::Catalog;
 
 /// A catalog holding a fixed set of relation keys, in a fixed order, so
 /// every test file agrees on the ids.

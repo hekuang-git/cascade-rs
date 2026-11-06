@@ -7,12 +7,12 @@
 
 mod common;
 
-use cascades_rs::expr_pool::ExprPool;
 use cascades_rs::id::ExprId;
-use cascades_rs::lower::{lower_expr, lower_plan};
+use cascades_rs::input::{lower_expr, lower_plan};
 use cascades_rs::plan::{
     Expr, JoinType, JsonExpr, JsonJoinOp, JsonLogicOp, JsonProjectOp, LogicOp, PlanNode,
 };
+use cascades_rs::pools::ExprPool;
 
 fn col(pool: &mut ExprPool, table: &str, name: &str) -> ExprId {
     pool.intern(Expr::column(common::tid(table), name))

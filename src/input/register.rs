@@ -81,7 +81,7 @@ fn to_operator_plan(node: &PlanNode<LogicOp>) -> PlanNode<Operator> {
 /// group. On validation failure the memo is untouched.
 ///
 /// Relation keys must already be interned in the memo's catalog — build
-/// it with [`Catalog::from_plan`](crate::catalog::Catalog::from_plan)
+/// it with [`Catalog::from_json_plan`](crate::meta::Catalog::from_json_plan)
 /// before creating the memo.
 pub fn register(plan: &PlanNode<LogicOp>, memo: &mut Memo) -> Result<GroupId, OptimizerError> {
     validate(plan)?;

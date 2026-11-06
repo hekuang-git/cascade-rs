@@ -5,12 +5,13 @@ mod common;
 use std::sync::Arc;
 
 use cascades_rs::context::PlanContext;
-use cascades_rs::expr_pool::ExprPool;
 use cascades_rs::id::ExprId;
+use cascades_rs::id::TableId;
+use cascades_rs::input::register;
 use cascades_rs::memo::Memo;
 use cascades_rs::plan::{Expr, JoinType, PlanNode};
-use cascades_rs::register::register;
-use cascades_rs::table::{TableId, TableRegistry, TableSet};
+use cascades_rs::pools::ExprPool;
+use cascades_rs::pools::{TableRegistry, TableSet};
 
 fn col(pool: &mut ExprPool, table: &str, name: &str) -> ExprId {
     pool.intern(Expr::column(common::tid(table), name))

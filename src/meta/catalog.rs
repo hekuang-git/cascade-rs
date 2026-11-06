@@ -10,8 +10,9 @@
 //! once they exist. Keeping them out of the memo is what makes a future
 //! global/shared catalog a move rather than a rewrite.
 
+use crate::id::TableId;
 use crate::plan::{JsonLogicOp, PlanNode};
-use crate::table::{TableId, TableRegistry};
+use crate::pools::TableRegistry;
 
 /// Metadata for one query: currently just the relation-key interner.
 #[derive(Debug, Clone, Default)]

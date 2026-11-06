@@ -35,7 +35,7 @@ pub use physical::PhysicalOp;
 use serde::{Deserialize, Serialize};
 
 use crate::id::ExprId;
-use crate::table::TableId;
+use crate::id::TableId;
 
 /// Unified operator enum: what actually lives in a group expression.
 ///

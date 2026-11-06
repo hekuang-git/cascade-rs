@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::id::ExprId;
-use crate::table::TableId;
+use crate::id::TableId;
 
 /// Binary operator tokens carried by a [`BinaryExpr`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

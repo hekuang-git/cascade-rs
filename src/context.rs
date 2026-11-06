@@ -3,22 +3,20 @@
 //! A [`PlanContext`] holds the two immutable side tables built before
 //! the memo exists:
 //!
-//! - the [`Catalog`] (relation keys → dense [`TableId`]s),
-//! - the [`ExprPool`] (expression structures → dense [`ExprId`]s).
+//! - the [`Catalog`] (static metadata: relation keys → dense ids, later
+//!   column types, statistics and indexes),
+//! - the [`ExprPool`](crate::pools::ExprPool) (expression structures →
+//!   dense ids).
 //!
-//! The memo holds an `Arc<PlanContext>` and can only read it. Building
-//! the context is therefore also the lowering step: JSON plans become
-//! bound plans here, with every name and expression interned.
-//!
-//! This is where column types, statistics and indexes will live once
-//! they exist; keeping them out of the memo is what makes a future
-//! shared catalog a move rather than a rewrite.
+//! The memo holds an `Arc<PlanContext>` and can only read it. The
+//! context is built by `crate::input::build`, which is also the lowering
+//! step: JSON plans become bound plans there, with every name and
+//! expression interned.
 
-use crate::catalog::Catalog;
-use crate::expr_pool::ExprPool;
 use crate::id::ExprId;
-use crate::lower::lower_plan;
-use crate::plan::{Expr, JsonLogicOp, LogicOp, PlanNode};
+use crate::meta::Catalog;
+use crate::plan::Expr;
+use crate::pools::ExprPool;
 
 /// The immutable side tables for one query.
 #[derive(Debug, Default)]
@@ -35,15 +33,6 @@ impl PlanContext {
     /// An empty context — for tests that build bound plans by hand.
     pub fn empty() -> Self {
         Self::default()
-    }
-
-    /// Build the context for `plan` and lower it into the bound form.
-    /// The returned plan is ready for `register`.
-    pub fn from_json_plan(plan: &PlanNode<JsonLogicOp>) -> (Self, PlanNode<LogicOp>) {
-        let catalog = Catalog::from_json_plan(plan);
-        let mut exprs = ExprPool::new();
-        let bound = lower_plan(plan, &mut exprs, &catalog);
-        (Self::new(catalog, exprs), bound)
     }
 
     /// The query's catalog.

@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use cascades_rs::context::PlanContext;
 use cascades_rs::error::OptimizerError;
-use cascades_rs::expr_pool::ExprPool;
 use cascades_rs::id::ExprId;
+use cascades_rs::input::{register, validate};
 use cascades_rs::memo::Memo;
 use cascades_rs::plan::{JoinType, LogicOp, PlanNode};
-use cascades_rs::register::{register, validate};
+use cascades_rs::pools::ExprPool;
 
 fn new_memo() -> Memo {
     Memo::new(Arc::new(PlanContext::new(

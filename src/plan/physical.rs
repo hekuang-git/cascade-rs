@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use super::logic::JoinType;
 use crate::id::ExprId;
-use crate::table::TableId;
+use crate::id::TableId;
 
 /// A physical (implementable) operator payload.
 #[derive(Debug, Clone, PartialEq, Serialize)]

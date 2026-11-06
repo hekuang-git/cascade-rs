@@ -9,11 +9,11 @@ mod common;
 use std::sync::Arc;
 
 use cascades_rs::context::PlanContext;
-use cascades_rs::expr_pool::ExprPool;
 use cascades_rs::id::ExprId;
+use cascades_rs::input::register;
 use cascades_rs::memo::Memo;
 use cascades_rs::plan::{JoinType, LogicOp, Operator, PhysicalOp, PlanNode};
-use cascades_rs::register::register;
+use cascades_rs::pools::ExprPool;
 use cascades_rs::rule::{FilterPushdown, JoinCommute, JoinToHashJoin, Rule, TrivialImplementation};
 
 /// Predicate id used by joins in these tests.
