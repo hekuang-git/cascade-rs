@@ -38,7 +38,7 @@ impl Rule for JoinCommute {
         };
         let mirror_op = LogicOp::Join(JoinOp {
             join_type: join_op.join_type,
-            predicate: join_op.predicate.clone(),
+            predicate: join_op.predicate,
         });
         let mirrored = vec![children[1], children[0]];
         Ok(memo

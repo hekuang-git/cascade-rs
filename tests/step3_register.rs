@@ -1,73 +1,46 @@
 //! Step 3 acceptance tests: register (arity validation + memo binding).
 //!
-//! Intentionally RED until `src/register.rs` is implemented per the
-//! contract in its header. Make them green, then commit.
+//! Plans are bound (expressions are ids); the memo never resolves them,
+//! so a stand-in predicate id is enough here.
 
-use cascades_rs::error::OptimizerError;
+mod common;
+
 use std::sync::Arc;
 
-use cascades_rs::catalog::Catalog;
+use cascades_rs::context::PlanContext;
+use cascades_rs::error::OptimizerError;
+use cascades_rs::expr_pool::ExprPool;
+use cascades_rs::id::ExprId;
 use cascades_rs::memo::Memo;
-use cascades_rs::plan::{
-    BinaryExpr, BinaryKind, ColumnExpr, Expr, FilterOp, JoinOp, JoinType, LogicOp, PlanNode,
-    ProjectOp, ScanOp,
-};
+use cascades_rs::plan::{JoinType, LogicOp, PlanNode};
 use cascades_rs::register::{register, validate};
 
 fn new_memo() -> Memo {
-    Memo::new(Arc::new(Catalog::new()))
+    Memo::new(Arc::new(PlanContext::new(
+        common::catalog().clone(),
+        ExprPool::new(),
+    )))
 }
 
-fn col(table: &str, name: &str) -> Expr {
-    Expr::Column(ColumnExpr {
-        table: table.into(),
-        name: name.into(),
-    })
-}
-
-fn eq(left: Expr, right: Expr) -> Expr {
-    Expr::Binary(BinaryExpr {
-        kind: BinaryKind::Eq,
-        left: Box::new(left),
-        right: Box::new(right),
-    })
+/// A predicate id the memo treats opaquely.
+fn pred() -> ExprId {
+    ExprId::new(0)
 }
 
 fn scan(table: &str) -> PlanNode<LogicOp> {
-    PlanNode {
-        op: LogicOp::Scan(ScanOp {
-            table: table.into(),
-        }),
-        children: vec![],
-    }
+    PlanNode::scan(common::tid(table))
 }
 
 fn filter(child: PlanNode<LogicOp>) -> PlanNode<LogicOp> {
-    PlanNode {
-        op: LogicOp::Filter(FilterOp {
-            predicate: eq(col("t1", "age"), col("t2", "age")),
-        }),
-        children: vec![child],
-    }
+    PlanNode::filter(child, pred())
 }
 
 fn project(child: PlanNode<LogicOp>) -> PlanNode<LogicOp> {
-    PlanNode {
-        op: LogicOp::Project(ProjectOp {
-            outputs: vec![col("t1", "id")],
-        }),
-        children: vec![child],
-    }
+    PlanNode::project(child, vec![ExprId::new(1)])
 }
 
 fn join(left: PlanNode<LogicOp>, right: PlanNode<LogicOp>) -> PlanNode<LogicOp> {
-    PlanNode {
-        op: LogicOp::Join(JoinOp {
-            join_type: JoinType::Inner,
-            predicate: eq(col("t1", "id"), col("t2", "t1_id")),
-        }),
-        children: vec![left, right],
-    }
+    PlanNode::join(left, right, JoinType::Inner, pred())
 }
 
 #[test]
@@ -78,10 +51,7 @@ fn validate_accepts_a_well_formed_tree() {
 
 #[test]
 fn validate_rejects_scan_with_children() {
-    let plan = PlanNode {
-        op: LogicOp::Scan(ScanOp { table: "t1".into() }),
-        children: vec![scan("t2")],
-    };
+    let plan = PlanNode::new(LogicOp::scan(common::tid("t1")), vec![scan("t2")]);
     assert!(matches!(
         validate(&plan),
         Err(OptimizerError::InvalidPlan(_))
@@ -91,10 +61,7 @@ fn validate_rejects_scan_with_children() {
 #[test]
 fn validate_rejects_join_with_one_child() {
     let plan = join(scan("t1"), scan("t2"));
-    let one_child = PlanNode {
-        op: plan.op,
-        children: vec![scan("t1")],
-    };
+    let one_child = PlanNode::new(plan.op, vec![scan("t1")]);
     assert!(matches!(
         validate(&one_child),
         Err(OptimizerError::InvalidPlan(_))
@@ -105,10 +72,7 @@ fn validate_rejects_join_with_one_child() {
 fn validate_rejects_filter_with_two_children() {
     let two_children = filter(scan("t1"));
     let PlanNode { op, .. } = two_children;
-    let bad = PlanNode {
-        op,
-        children: vec![scan("t1"), scan("t2")],
-    };
+    let bad = PlanNode::new(op, vec![scan("t1"), scan("t2")]);
     assert!(matches!(
         validate(&bad),
         Err(OptimizerError::InvalidPlan(_))
@@ -117,12 +81,7 @@ fn validate_rejects_filter_with_two_children() {
 
 #[test]
 fn validate_rejects_project_without_child() {
-    let plan = PlanNode {
-        op: LogicOp::Project(ProjectOp {
-            outputs: vec![col("t1", "id")],
-        }),
-        children: vec![],
-    };
+    let plan = PlanNode::new(LogicOp::project(vec![ExprId::new(1)]), vec![]);
     assert!(matches!(
         validate(&plan),
         Err(OptimizerError::InvalidPlan(_))
@@ -201,10 +160,7 @@ fn register_failure_leaves_memo_untouched() {
     // a broken join (one child) must fail WITHOUT mutating the memo
     let broken = join(scan("t2"), scan("t3"));
     let PlanNode { op, .. } = broken;
-    let bad = PlanNode {
-        op,
-        children: vec![scan("t2")],
-    };
+    let bad = PlanNode::new(op, vec![scan("t2")]);
     assert!(register(&bad, &mut memo).is_err());
     assert_eq!(memo.group_count(), 1);
 

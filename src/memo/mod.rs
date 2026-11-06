@@ -62,8 +62,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::catalog::Catalog;
+use crate::context::PlanContext;
 use crate::error::OptimizerError;
-use crate::id::{GroupId, MemberId};
+use crate::id::{ExprId, GroupId, MemberId};
 use crate::plan::{LogicOp, Operator, PlanNode};
 use crate::table::{TableId, TableRegistry, TableSet};
 
@@ -134,26 +135,31 @@ impl MemberInsertion {
 
 /// The memo arena: equivalence groups, their members, the dedup index
 /// that keeps structurally identical members singletons, and a
-/// read-only handle to the query's [`Catalog`].
+/// read-only handle to the query's [`PlanContext`].
 #[derive(Debug)]
 pub struct Memo {
     groups: Vec<Group>,
     members: Vec<Member>,
     dedup: HashMap<MemoKey, MemberId>,
-    catalog: Arc<Catalog>,
+    ctx: Arc<PlanContext>,
 }
 
 impl Memo {
-    /// A memo over `catalog`. The catalog must already contain every
-    /// relation key the plans to be registered will mention — build it
-    /// with [`Catalog::from_plan`] (or `intern_plan`) first.
-    pub fn new(catalog: Arc<Catalog>) -> Self {
+    /// A memo over `ctx`. The context must already contain every
+    /// relation key and expression id the plans to be registered will
+    /// mention — build it with [`PlanContext::from_json_plan`].
+    pub fn new(ctx: Arc<PlanContext>) -> Self {
         Memo {
             groups: Vec::new(),
             members: Vec::new(),
             dedup: HashMap::new(),
-            catalog,
+            ctx,
         }
+    }
+
+    /// The query's side tables.
+    pub fn ctx(&self) -> &PlanContext {
+        &self.ctx
     }
 
     pub fn group(&self, id: GroupId) -> &Group {
@@ -180,17 +186,27 @@ impl Memo {
 
     /// The query's catalog.
     pub fn catalog(&self) -> &Catalog {
-        &self.catalog
+        self.ctx.catalog()
     }
 
     /// The catalog's relation-key interner.
     pub fn tables(&self) -> &TableRegistry {
-        self.catalog.tables()
+        self.ctx.catalog().tables()
     }
 
     /// The dense id of `key`, if the catalog has interned it.
     pub fn table_id(&self, key: &str) -> Option<TableId> {
-        self.catalog.id_of(key)
+        self.ctx.catalog().id_of(key)
+    }
+
+    /// The query's expression pool.
+    pub fn exprs(&self) -> &crate::expr_pool::ExprPool {
+        self.ctx.exprs()
+    }
+
+    /// The expression behind `id`.
+    pub fn expr(&self, id: ExprId) -> &crate::plan::Expr {
+        self.ctx.expr(id)
     }
 
     /// The set of tables the logical members under `group` can produce:
@@ -211,10 +227,8 @@ impl Memo {
         }
         for &member in &self.group(group).members {
             let m = self.member(member);
-            if let Operator::Logic(LogicOp::Scan(scan)) = &m.operator
-                && let Some(id) = self.catalog.id_of(&scan.table)
-            {
-                out.insert(id);
+            if let Operator::Logic(LogicOp::Scan(scan)) = &m.operator {
+                out.insert(scan.table);
             }
             for &child in &m.children {
                 self.collect_tables(child, visited, out);

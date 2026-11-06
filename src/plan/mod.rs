@@ -1,12 +1,15 @@
 //! Plan representation.
 //!
-//! Two layers:
+//! Three layers:
 //!
-//! - **Tree form** ([`PlanNode`]): what JSON parses into and serializes
-//!   from. One node = one operator payload + its child nodes.
-//! - **Operator form** ([`LogicOp`], [`PhysicalOp`], [`Operator`]):
-//!   the childless payloads the memo stores. In the memo, children are
-//!   `GroupId`s owned by a memo member, never embedded operators.
+//! - **JSON form** ([`PlanNode<JsonLogicOp>`](PlanNode)): inline
+//!   expression trees and relation-key strings; what serde reads and
+//!   writes.
+//! - **Bound form** ([`LogicOp`], [`PhysicalOp`], [`Operator`]): the
+//!   payloads the memo stores. Expressions are [`ExprId`]s into the
+//!   query's pool; children are `GroupId`s owned by a memo member.
+//! - The generic [`PlanNode`] carries either, so `PlanNode<JsonLogicOp>`
+//!   is the input boundary and `PlanNode<PhysicalOp>` the output one.
 //!
 //! Naming: the word `Op` belongs exclusively to the relational-operator
 //! layer (`LogicOp`, `PhysicalOp`, `Operator`); the expression layer uses
@@ -17,24 +20,32 @@
 //! `GroupId`/`MemberId`.
 
 mod expr;
+mod json;
 mod logic;
 mod physical;
 
 pub use expr::{BinaryExpr, BinaryKind, ColumnExpr, Expr, LiteralExpr};
+pub use json::{
+    JsonBinaryExpr, JsonColumnExpr, JsonExpr, JsonFilterOp, JsonJoinOp, JsonLogicOp,
+    JsonPhysicalOp, JsonProjectOp, JsonScanOp,
+};
 pub use logic::{FilterOp, JoinOp, JoinType, LogicOp, ProjectOp, ScanOp};
 pub use physical::PhysicalOp;
 
 use serde::{Deserialize, Serialize};
+
+use crate::id::ExprId;
+use crate::table::TableId;
 
 /// Unified operator enum: what actually lives in a group expression.
 ///
 /// Logical and physical operators are deliberately two variants of one
 /// enum (not two parallel hierarchies), so rules can match against either
 /// with a single `match` and the memo needs only one storage type.
-// The serde derives here produce externally-tagged JSON
-// (`{"Logic":{...}}` / `{"Physical":{...}}`) for internal fingerprinting
-// only — the plan wire format is `PlanNode<Op>`, not this enum.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// Serialize-only: the memo hashes this enum for dedup (expression ids
+/// included), but plans are parsed through the JSON layer instead.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum Operator {
     /// A logical (algebraic) operator.
     Logic(LogicOp),
@@ -90,15 +101,15 @@ impl<Op> PlanNode<Op> {
 /// Constructor shortcuts for logical plans — collapse the
 /// `PlanNode → LogicOp → payload` nesting into one call.
 impl PlanNode<LogicOp> {
-    pub fn scan(table: impl Into<String>) -> Self {
+    pub fn scan(table: TableId) -> Self {
         Self::leaf(LogicOp::scan(table))
     }
 
-    pub fn filter(child: PlanNode<LogicOp>, predicate: Expr) -> Self {
+    pub fn filter(child: PlanNode<LogicOp>, predicate: ExprId) -> Self {
         Self::new(LogicOp::filter(predicate), vec![child])
     }
 
-    pub fn project(child: PlanNode<LogicOp>, outputs: Vec<Expr>) -> Self {
+    pub fn project(child: PlanNode<LogicOp>, outputs: Vec<ExprId>) -> Self {
         Self::new(LogicOp::project(outputs), vec![child])
     }
 
@@ -106,7 +117,7 @@ impl PlanNode<LogicOp> {
         left: PlanNode<LogicOp>,
         right: PlanNode<LogicOp>,
         join_type: JoinType,
-        predicate: Expr,
+        predicate: ExprId,
     ) -> Self {
         Self::new(LogicOp::join(join_type, predicate), vec![left, right])
     }

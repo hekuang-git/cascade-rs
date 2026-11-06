@@ -12,8 +12,11 @@
 //! optimizer -> scheduler -> workers -> extractor.
 
 pub mod catalog;
+pub mod context;
 pub mod error;
+pub mod expr_pool;
 pub mod id;
+pub mod lower;
 pub mod memo;
 pub mod plan;
 pub mod register;

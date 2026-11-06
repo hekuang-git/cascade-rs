@@ -2,15 +2,15 @@
 //!
 //! [`Catalog`] is built once from the input plan, before the memo
 //! exists, and is then shared read-only: the memo holds an
-//! `Arc<Catalog>` and can only ask questions of it. Table ids are
-//! assigned here — eager interning of every scan's relation key — so
-//! the rest of the optimizer works on dense numbers.
+//! `Arc<PlanContext>` containing it and can only ask questions. Table
+//! ids are assigned here — eager interning of every scan's relation
+//! key — so the rest of the optimizer works on dense numbers.
 //!
 //! This is also where column types, statistics and indexes will live
 //! once they exist. Keeping them out of the memo is what makes a future
 //! global/shared catalog a move rather than a rewrite.
 
-use crate::plan::{LogicOp, PlanNode};
+use crate::plan::{JsonLogicOp, PlanNode};
 use crate::table::{TableId, TableRegistry};
 
 /// Metadata for one query: currently just the relation-key interner.
@@ -24,24 +24,29 @@ impl Catalog {
         Self::default()
     }
 
-    /// Build the catalog for `plan`: every scan's relation key gets a
-    /// dense id, in first-seen order.
-    pub fn from_plan(plan: &PlanNode<LogicOp>) -> Self {
+    /// Build the catalog for a JSON plan: every scan's relation key gets
+    /// a dense id, in first-seen order.
+    pub fn from_json_plan(plan: &PlanNode<JsonLogicOp>) -> Self {
         let mut catalog = Self::new();
-        catalog.intern_plan(plan);
+        catalog.intern_json_plan(plan);
         catalog
     }
 
-    /// Intern the scans of one more plan subtree. Idempotent, so this
-    /// can be called once per plan that will be registered into the
-    /// same memo.
-    pub fn intern_plan(&mut self, plan: &PlanNode<LogicOp>) {
-        if let LogicOp::Scan(scan) = &plan.op {
+    /// Intern the scans of one more JSON plan subtree. Idempotent.
+    pub fn intern_json_plan(&mut self, plan: &PlanNode<JsonLogicOp>) {
+        if let JsonLogicOp::Scan(scan) = &plan.op {
             self.tables.intern(&scan.table);
         }
         for child in &plan.children {
-            self.intern_plan(child);
+            self.intern_json_plan(child);
         }
+    }
+
+    /// Intern one relation key, returning its dense id. Used by
+    /// lowering (which is fed an already-interning catalog) and by
+    /// tests that build bound plans by hand.
+    pub fn intern_key(&mut self, key: &str) -> TableId {
+        self.tables.intern(key)
     }
 
     /// The relation-key interner.

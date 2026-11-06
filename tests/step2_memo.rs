@@ -1,73 +1,52 @@
 //! Step 2 acceptance tests: Memo arena, the two insert paths, and dedup.
 //!
-//! Intentionally RED until `src/memo/mod.rs` is implemented per the
-//! contract in its header. Make them green, then commit.
+//! Expressions are ids: the memo never resolves them (that is the
+//! pool's job during lowering), so these tests use a stand-in id where
+//! only the operator's *shape* matters.
+
+mod common;
 
 use std::sync::Arc;
 
-use cascades_rs::catalog::Catalog;
-use cascades_rs::id::GroupId;
-use cascades_rs::memo::{Memo, canonical_fingerprint};
-use cascades_rs::plan::{
-    BinaryExpr, BinaryKind, ColumnExpr, Expr, FilterOp, JoinOp, JoinType, LiteralExpr, LogicOp,
-    Operator, PhysicalOp, PlanNode, ScanOp,
-};
+use cascades_rs::context::PlanContext;
+use cascades_rs::expr_pool::ExprPool;
+use cascades_rs::id::{ExprId, GroupId};
+use cascades_rs::memo::{Memo, MemoKey, canonical_fingerprint};
+use cascades_rs::plan::{JoinType, LogicOp, Operator, PhysicalOp, PlanNode};
 
 fn new_memo() -> Memo {
-    Memo::new(Arc::new(Catalog::new()))
+    Memo::new(Arc::new(PlanContext::new(
+        common::catalog().clone(),
+        ExprPool::new(),
+    )))
 }
 
-fn col(table: &str, name: &str) -> Expr {
-    Expr::Column(ColumnExpr {
-        table: table.into(),
-        name: name.into(),
-    })
-}
-
-fn eq(left: Expr, right: Expr) -> Expr {
-    Expr::Binary(BinaryExpr {
-        kind: BinaryKind::Eq,
-        left: Box::new(left),
-        right: Box::new(right),
-    })
+/// A predicate id the memo treats opaquely.
+fn pred() -> ExprId {
+    ExprId::new(0)
 }
 
 fn scan_node(table: &str) -> PlanNode<Operator> {
-    PlanNode {
-        op: Operator::Logic(LogicOp::Scan(ScanOp {
-            table: table.into(),
-        })),
-        children: vec![],
-    }
+    PlanNode::leaf(Operator::logic(LogicOp::scan(common::tid(table))))
 }
 
 fn join_node(left: PlanNode<Operator>, right: PlanNode<Operator>) -> PlanNode<Operator> {
-    PlanNode {
-        op: Operator::Logic(LogicOp::Join(JoinOp {
-            join_type: JoinType::Inner,
-            predicate: eq(col("t1", "id"), col("t2", "t1_id")),
-        })),
-        children: vec![left, right],
-    }
+    PlanNode::new(
+        Operator::logic(LogicOp::join(JoinType::Inner, pred())),
+        vec![left, right],
+    )
 }
 
 fn scan_op(table: &str) -> Operator {
-    Operator::Logic(LogicOp::Scan(ScanOp {
-        table: table.into(),
-    }))
+    Operator::logic(LogicOp::scan(common::tid(table)))
 }
 
 fn seq_scan_op(table: &str) -> Operator {
-    Operator::Physical(PhysicalOp::SeqScan {
-        table: table.into(),
-    })
+    Operator::physical(PhysicalOp::seq_scan(common::tid(table)))
 }
 
 fn join_op() -> Operator {
-    Operator::Logic(LogicOp::Join(JoinOp {
-        join_type: JoinType::Inner,
-        predicate: eq(col("t1", "id"), col("t2", "t1_id")),
-    }))
+    Operator::logic(LogicOp::join(JoinType::Inner, pred()))
 }
 
 #[test]
@@ -129,6 +108,7 @@ fn add_member_lands_in_the_specified_group() {
     let gl = memo.add_plan(&scan_node("t1")).unwrap();
     let gr = memo.add_plan(&scan_node("t2")).unwrap();
 
+    assert_eq!(memo.group(g).members.len(), 1);
     let m = memo.add_member(g, join_op(), vec![gl, gr]).unwrap().id();
     assert_eq!(memo.member(m).group, g);
     assert_eq!(memo.member(m).children, vec![gl, gr]);
@@ -183,13 +163,9 @@ fn dedup_is_sensitive_to_predicate() {
     let mut memo = new_memo();
     let g = memo.add_plan(&scan_node("t0")).unwrap();
 
-    let mk = |v: i64| {
-        Operator::Logic(LogicOp::Filter(FilterOp {
-            predicate: Expr::Literal(LiteralExpr { value: v.into() }),
-        }))
-    };
-    let a = memo.add_member(g, mk(1), vec![]).unwrap().id();
-    let b = memo.add_member(g, mk(2), vec![]).unwrap().id();
+    let mk = |pred: ExprId| Operator::logic(LogicOp::filter(pred));
+    let a = memo.add_member(g, mk(ExprId::new(1)), vec![]).unwrap().id();
+    let b = memo.add_member(g, mk(ExprId::new(2)), vec![]).unwrap().id();
 
     assert_ne!(a, b);
     assert_eq!(memo.group(g).members.len(), 3);
@@ -210,8 +186,7 @@ fn fingerprint_is_canonical_string() {
         canonical_fingerprint(&seq_scan_op("t1"))
     );
     // it is a JSON string — stable AND readable in debug dumps
-    let fp = canonical_fingerprint(&scan_op("t1"));
-    assert!(fp.contains(r#""scan""#));
+    assert!(canonical_fingerprint(&scan_op("t1")).contains(r#""scan""#));
 }
 
 #[test]
@@ -248,8 +223,6 @@ fn mutators_allow_in_place_updates() {
 
 #[test]
 fn memo_key_identity_binds_node_and_children() {
-    use cascades_rs::memo::MemoKey;
-
     let g3 = GroupId::new(3);
     let g7 = GroupId::new(7);
 

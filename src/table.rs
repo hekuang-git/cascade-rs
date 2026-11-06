@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 /// Dense identifier of one relation instance within one memo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
 pub struct TableId(u32);
 
 impl TableId {

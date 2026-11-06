@@ -1,10 +1,12 @@
 //! Step 1 acceptance tests: JSON <-> plan tree.
 //!
-//! Intentionally RED until the plan types in
-//! `src/plan/{scalar,logical,physical}.rs` are implemented per the
-//! contracts in those file headers. Make them green, then commit.
+//! These exercise the JSON boundary types (`Json*`), which carry inline
+//! expression trees. The bound layer (expression ids) is covered by the
+//! pool and lowering tests.
 
-use cascades_rs::plan::{BinaryKind, ColumnExpr, Expr, JoinType, LogicOp, PhysicalOp, PlanNode};
+use cascades_rs::plan::{
+    BinaryKind, JoinType, JsonColumnExpr, JsonExpr, JsonLogicOp, JsonPhysicalOp, PlanNode,
+};
 
 const JOIN_PLAN: &str = r#"
 {
@@ -34,58 +36,51 @@ const JOIN_PLAN: &str = r#"
 
 #[test]
 fn parse_and_inspect_join_plan() {
-    let plan: PlanNode<LogicOp> = serde_json::from_str(JOIN_PLAN).expect("valid plan json");
+    let plan: PlanNode<JsonLogicOp> = serde_json::from_str(JOIN_PLAN).expect("valid plan json");
 
-    let LogicOp::Join(join_op) = &plan.op else {
-        panic!("not join");
+    let JsonLogicOp::Join(join) = &plan.op else {
+        panic!("root operator should be a join, got {:?}", plan.op);
     };
-
-    let join_type = &join_op.join_type;
-    let _predicate = &join_op.predicate;
-
-    assert_eq!(*join_type, JoinType::Inner);
+    assert_eq!(join.join_type, JoinType::Inner);
     assert_eq!(plan.children.len(), 2);
 
-    let LogicOp::Filter { .. } = &plan.children[0].op else {
+    let JsonLogicOp::Filter(_) = &plan.children[0].op else {
         panic!("first child should be a filter");
     };
-    let LogicOp::Scan(scan_op) = &plan.children[0].children[0].op else {
+    let JsonLogicOp::Scan(scan) = &plan.children[0].children[0].op else {
         panic!("filter input should be a scan");
     };
-    let table = &scan_op.table;
-    assert_eq!(table, "t1");
+    assert_eq!(scan.table, "t1");
 }
 
 #[test]
 fn predicate_structure_is_typed() {
-    let plan: PlanNode<LogicOp> = serde_json::from_str(JOIN_PLAN).unwrap();
-    let LogicOp::Join(join_op) = &plan.op else {
-        panic!("not join");
+    let plan: PlanNode<JsonLogicOp> = serde_json::from_str(JOIN_PLAN).unwrap();
+    let JsonLogicOp::Join(join) = plan.op else {
+        unreachable!()
     };
 
-    let predicate = &join_op.predicate;
-
-    let Expr::Binary(binary) = &predicate else {
+    let JsonExpr::Binary(binary) = &join.predicate else {
         panic!("join predicate should be a binary expr");
     };
     assert_eq!(binary.kind, BinaryKind::Eq);
     assert!(matches!(&*binary.left,
-        Expr::Column(ColumnExpr { table, name }) if table == "t1" && name == "id"));
+        JsonExpr::Column(JsonColumnExpr { table, name }) if table == "t1" && name == "id"));
     assert!(matches!(&*binary.right,
-        Expr::Column(ColumnExpr { table, name }) if table == "t2" && name == "t1_id"));
+        JsonExpr::Column(JsonColumnExpr { table, name }) if table == "t2" && name == "t1_id"));
 }
 
 #[test]
 fn logical_plan_round_trips() {
-    let plan: PlanNode<LogicOp> = serde_json::from_str(JOIN_PLAN).unwrap();
+    let plan: PlanNode<JsonLogicOp> = serde_json::from_str(JOIN_PLAN).unwrap();
     let json = serde_json::to_string(&plan).unwrap();
-    let back: PlanNode<LogicOp> = serde_json::from_str(&json).unwrap();
+    let back: PlanNode<JsonLogicOp> = serde_json::from_str(&json).unwrap();
     assert_eq!(plan, back);
 }
 
 #[test]
 fn scan_children_default_to_empty() {
-    let node: PlanNode<LogicOp> =
+    let node: PlanNode<JsonLogicOp> =
         serde_json::from_str(r#"{ "op": "scan", "table": "t" }"#).unwrap();
     assert!(node.children.is_empty());
     // Serializing it back must not invent a "children" key.
@@ -96,7 +91,8 @@ fn scan_children_default_to_empty() {
 #[test]
 fn physical_op_rejected_as_logical() {
     // "seq_scan" is physical; it must not parse as a *logical* plan.
-    let result = serde_json::from_str::<PlanNode<LogicOp>>(r#"{ "op": "seq_scan", "table": "t" }"#);
+    let result =
+        serde_json::from_str::<PlanNode<JsonLogicOp>>(r#"{ "op": "seq_scan", "table": "t" }"#);
     assert!(result.is_err());
 }
 
@@ -116,17 +112,17 @@ fn physical_plan_round_trips() {
         }
       ]
     }"#;
-    let plan: PlanNode<PhysicalOp> = serde_json::from_str(json).unwrap();
+    let plan: PlanNode<JsonPhysicalOp> = serde_json::from_str(json).unwrap();
     assert!(matches!(
         plan.op,
-        PhysicalOp::HashJoin {
+        JsonPhysicalOp::HashJoin {
             join_type: JoinType::Inner,
             ..
         }
     ));
     assert_eq!(plan.children.len(), 2);
 
-    let back: PlanNode<PhysicalOp> =
+    let back: PlanNode<JsonPhysicalOp> =
         serde_json::from_str(&serde_json::to_string(&plan).unwrap()).unwrap();
     assert_eq!(plan, back);
 }

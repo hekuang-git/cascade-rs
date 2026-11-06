@@ -32,10 +32,10 @@ impl Rule for TrivialImplementation {
         };
         let twin = match &memo.member(member).operator {
             Operator::Logic(LogicOp::Scan(scan)) => {
-                Operator::physical(PhysicalOp::seq_scan(scan.table.as_str()))
+                Operator::physical(PhysicalOp::seq_scan(scan.table))
             }
             Operator::Logic(LogicOp::Filter(filter)) => {
-                Operator::physical(PhysicalOp::filter(filter.predicate.clone()))
+                Operator::physical(PhysicalOp::filter(filter.predicate))
             }
             Operator::Logic(LogicOp::Project(project)) => {
                 Operator::physical(PhysicalOp::project(project.outputs.clone()))
@@ -74,10 +74,7 @@ impl Rule for JoinToHashJoin {
             _ => return Ok(false),
         };
 
-        let physic = Operator::physical(PhysicalOp::hash_join(
-            join.join_type,
-            join.predicate.clone(),
-        ));
+        let physic = Operator::physical(PhysicalOp::hash_join(join.join_type, join.predicate));
         let children = memo.member(member).children.clone();
         Ok(memo
             .add_member(memo.member(member).group, physic, children)?
