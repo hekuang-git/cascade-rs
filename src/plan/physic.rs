@@ -1,4 +1,7 @@
-//! Physical (implementable) operators, bound form.
+//! Physic (physical) operators, bound form.
+//!
+//! The type names spell it `Physic` to match db3; prose keeps the
+//! English adjective.
 //!
 //! Self-contained payloads: every variant carries everything the final
 //! plan needs, with expressions referenced by id. Whatever a physical
@@ -19,7 +22,7 @@ use crate::id::TableId;
 /// A physical (implementable) operator payload.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
-pub enum PhysicalOp {
+pub enum PhysicOp {
     /// Hash join. ALWAYS builds on its LEFT child — choosing the build
     /// side is JoinCommute's job, which is the whole point of this demo.
     HashJoin {
@@ -39,7 +42,7 @@ pub enum PhysicalOp {
     Project { outputs: Vec<ExprId> },
 }
 
-impl PhysicalOp {
+impl PhysicOp {
     pub fn hash_join(join_type: JoinType, predicate: ExprId) -> Self {
         Self::HashJoin {
             join_type,

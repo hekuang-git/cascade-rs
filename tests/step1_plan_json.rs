@@ -5,7 +5,7 @@
 //! pool and lowering tests.
 
 use cascades_rs::plan::{
-    BinaryKind, JoinType, JsonColumnExpr, JsonExpr, JsonLogicOp, JsonPhysicalOp, PlanNode,
+    BinaryKind, JoinType, JsonColumnExpr, JsonExpr, JsonLogicOp, JsonPhysicOp, PlanNode,
 };
 
 const JOIN_PLAN: &str = r#"
@@ -112,17 +112,17 @@ fn physical_plan_round_trips() {
         }
       ]
     }"#;
-    let plan: PlanNode<JsonPhysicalOp> = serde_json::from_str(json).unwrap();
+    let plan: PlanNode<JsonPhysicOp> = serde_json::from_str(json).unwrap();
     assert!(matches!(
         plan.op,
-        JsonPhysicalOp::HashJoin {
+        JsonPhysicOp::HashJoin {
             join_type: JoinType::Inner,
             ..
         }
     ));
     assert_eq!(plan.children.len(), 2);
 
-    let back: PlanNode<JsonPhysicalOp> =
+    let back: PlanNode<JsonPhysicOp> =
         serde_json::from_str(&serde_json::to_string(&plan).unwrap()).unwrap();
     assert_eq!(plan, back);
 }

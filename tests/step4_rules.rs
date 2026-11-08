@@ -12,7 +12,7 @@ use cascades_rs::context::PlanContext;
 use cascades_rs::id::ExprId;
 use cascades_rs::input::register;
 use cascades_rs::memo::Memo;
-use cascades_rs::plan::{JoinType, LogicOp, Operator, PhysicalOp, PlanNode};
+use cascades_rs::plan::{JoinType, LogicOp, Operator, PhysicOp, PlanNode};
 use cascades_rs::pools::ExprPool;
 use cascades_rs::rule::{FilterPushdown, JoinCommute, JoinToHashJoin, Rule, TrivialImplementation};
 
@@ -183,7 +183,7 @@ fn join_to_hash_join_adds_the_physical_twin() {
     let physical = memo.group(root).members[1];
     assert_eq!(
         memo.member(physical).operator,
-        Operator::physical(PhysicalOp::hash_join(JoinType::Inner, JOIN_PRED))
+        Operator::physic(PhysicOp::hash_join(JoinType::Inner, JOIN_PRED))
     );
     assert_eq!(
         memo.member(physical).children,
@@ -216,17 +216,17 @@ fn trivial_implementations_cover_scan_filter_project() {
     let scan_phys = memo.group(scan_group).members[1];
     assert_eq!(
         memo.member(scan_phys).operator,
-        Operator::physical(PhysicalOp::seq_scan(common::tid("t1")))
+        Operator::physic(PhysicOp::seq_scan(common::tid("t1")))
     );
     let filter_phys = memo.group(filter_group).members[1];
     assert!(matches!(
         memo.member(filter_phys).operator,
-        Operator::Physical(PhysicalOp::Filter { .. })
+        Operator::Physic(PhysicOp::Filter { .. })
     ));
     let project_phys = memo.group(root).members[1];
     assert!(matches!(
         memo.member(project_phys).operator,
-        Operator::Physical(PhysicalOp::Project { .. })
+        Operator::Physic(PhysicOp::Project { .. })
     ));
 
     // all three physical twins landed in their own groups, idempotent

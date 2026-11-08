@@ -5,14 +5,14 @@
 //! - **JSON form** ([`PlanNode<JsonLogicOp>`](PlanNode)): inline
 //!   expression trees and relation-key strings; what serde reads and
 //!   writes.
-//! - **Bound form** ([`LogicOp`], [`PhysicalOp`], [`Operator`]): the
+//! - **Bound form** ([`LogicOp`], [`PhysicOp`], [`Operator`]): the
 //!   payloads the memo stores. Expressions are [`ExprId`]s into the
 //!   query's pool; children are `GroupId`s owned by a memo member.
 //! - The generic [`PlanNode`] carries either, so `PlanNode<JsonLogicOp>`
-//!   is the input boundary and `PlanNode<PhysicalOp>` the output one.
+//!   is the input boundary and `PlanNode<PhysicOp>` the output one.
 //!
 //! Naming: the word `Op` belongs exclusively to the relational-operator
-//! layer (`LogicOp`, `PhysicalOp`, `Operator`); the expression layer uses
+//! layer (`LogicOp`, `PhysicOp`, `Operator`); the expression layer uses
 //! only `Expr` node names (`Expr`, `ColumnExpr`, `LiteralExpr`,
 //! `BinaryExpr`, plus `BinaryKind` for the kind token inside a
 //! `BinaryExpr`). Memo-side names follow db3: `Group` and `Member` —
@@ -22,15 +22,15 @@
 mod expr;
 mod json;
 mod logic;
-mod physical;
+mod physic;
 
 pub use expr::{BinaryExpr, BinaryKind, ColumnExpr, Expr, LiteralExpr};
 pub use json::{
-    JsonBinaryExpr, JsonColumnExpr, JsonExpr, JsonFilterOp, JsonJoinOp, JsonLogicOp,
-    JsonPhysicalOp, JsonProjectOp, JsonScanOp,
+    JsonBinaryExpr, JsonColumnExpr, JsonExpr, JsonFilterOp, JsonJoinOp, JsonLogicOp, JsonPhysicOp,
+    JsonProjectOp, JsonScanOp,
 };
 pub use logic::{FilterOp, JoinOp, JoinType, LogicOp, ProjectOp, ScanOp};
-pub use physical::PhysicalOp;
+pub use physic::PhysicOp;
 
 use serde::{Deserialize, Serialize};
 
@@ -50,21 +50,21 @@ pub enum Operator {
     /// A logical (algebraic) operator.
     Logic(LogicOp),
     /// A physical (implementable) operator.
-    Physical(PhysicalOp),
+    Physic(PhysicOp),
 }
 
 impl Operator {
     pub fn as_logic(&self) -> Option<&LogicOp> {
         match self {
             Operator::Logic(op) => Some(op),
-            Operator::Physical(_) => None,
+            Operator::Physic(_) => None,
         }
     }
 
     pub fn into_logic(self) -> Option<LogicOp> {
         match self {
             Operator::Logic(op) => Some(op),
-            Operator::Physical(_) => None,
+            Operator::Physic(_) => None,
         }
     }
 
@@ -78,8 +78,8 @@ impl Operator {
     }
 
     /// Wrap a physical operator.
-    pub fn physical(op: PhysicalOp) -> Self {
-        Self::Physical(op)
+    pub fn physic(op: PhysicOp) -> Self {
+        Self::Physic(op)
     }
 }
 
@@ -126,7 +126,7 @@ impl PlanNode<LogicOp> {
 /// A plan-tree node: an operator payload plus child nodes.
 ///
 /// Generic over the operator set, so the same shape serves
-/// `PlanNode<LogicOp>` (optimizer input), `PlanNode<PhysicalOp>`
+/// `PlanNode<LogicOp>` (optimizer input), `PlanNode<PhysicOp>`
 /// (optimizer output) and debug dumps.
 ///
 /// JSON shape — the operator's `"op"` tag merges flat with `children`:

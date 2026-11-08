@@ -47,7 +47,7 @@
 //!   Mixed or empty conjuncts stay above. The original filter member is
 //!   kept — memo alternatives coexist.
 //! - `JoinToHashJoin` — Implementation. matches: `Logic(Join)` members.
-//!   apply: insert `Physical(HashJoin)` with the same children.
+//!   apply: insert `Physic(HashJoin)` with the same children.
 //! - `TrivialImplementation` — Implementation. matches: `Logic`
 //!   Scan/Filter/Project. apply: insert the 1:1 physical twin (SeqScan /
 //!   Filter / Project) so extraction never meets a group without a

@@ -3,7 +3,7 @@
 use crate::error::OptimizerError;
 use crate::id::MemberId;
 use crate::memo::Memo;
-use crate::plan::{LogicOp, Operator, PhysicalOp};
+use crate::plan::{LogicOp, Operator, PhysicOp};
 use crate::rule::{Rule, RuleKind};
 
 /// 1:1 physical twins for scan/filter/project.
@@ -32,13 +32,13 @@ impl Rule for TrivialImplementation {
         };
         let twin = match &memo.member(member).operator {
             Operator::Logic(LogicOp::Scan(scan)) => {
-                Operator::physical(PhysicalOp::seq_scan(scan.table))
+                Operator::physic(PhysicOp::seq_scan(scan.table))
             }
             Operator::Logic(LogicOp::Filter(filter)) => {
-                Operator::physical(PhysicalOp::filter(filter.predicate))
+                Operator::physic(PhysicOp::filter(filter.predicate))
             }
             Operator::Logic(LogicOp::Project(project)) => {
-                Operator::physical(PhysicalOp::project(project.outputs.clone()))
+                Operator::physic(PhysicOp::project(project.outputs.clone()))
             }
             _ => return Ok(false),
         };
@@ -67,14 +67,14 @@ impl Rule for JoinToHashJoin {
 
     fn apply(&self, memo: &mut Memo, member: MemberId) -> Result<bool, OptimizerError> {
         // TODO: clone the join's join_type + predicate into a
-        // Physical(PhysicalOp::HashJoin { .. }) and add_member it into
+        // Physic(PhysicOp::HashJoin { .. }) and add_member it into
         // the SAME group (TrivialImplementation above shows the shape).
         let join = match &memo.member(member).operator {
             Operator::Logic(LogicOp::Join(join)) => join,
             _ => return Ok(false),
         };
 
-        let physic = Operator::physical(PhysicalOp::hash_join(join.join_type, join.predicate));
+        let physic = Operator::physic(PhysicOp::hash_join(join.join_type, join.predicate));
         let children = memo.member(member).children.clone();
         Ok(memo
             .add_member(memo.member(member).group, physic, children)?

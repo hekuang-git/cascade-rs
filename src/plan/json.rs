@@ -96,7 +96,7 @@ impl JsonLogicOp {
 /// A physical operator as it appears in JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
-pub enum JsonPhysicalOp {
+pub enum JsonPhysicOp {
     HashJoin {
         join_type: JoinType,
         predicate: JsonExpr,
