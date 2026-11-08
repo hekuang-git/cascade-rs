@@ -48,8 +48,8 @@
 
 use crate::error::{InvalidPlanReason, OptimizerError};
 use crate::id::GroupId;
-use crate::memo::Memo;
-use crate::plan::{LogicOp, Operator, PlanNode};
+use crate::memo::{Memo, Operator};
+use crate::plan::{LogicOp, PlanNode};
 
 /// Recursively check child counts. Ok(()) iff the whole tree is
 /// well-formed.

@@ -12,7 +12,8 @@ use cascades_rs::context::PlanContext;
 use cascades_rs::id::ExprId;
 use cascades_rs::input::register;
 use cascades_rs::memo::Memo;
-use cascades_rs::plan::{JoinType, LogicOp, Operator, PhysicOp, PlanNode};
+use cascades_rs::memo::Operator;
+use cascades_rs::plan::{JoinType, LogicOp, PhysicOp, PlanNode};
 use cascades_rs::pools::ExprPool;
 use cascades_rs::rule::{FilterPushdown, JoinCommute, JoinToHashJoin, Rule, TrivialImplementation};
 

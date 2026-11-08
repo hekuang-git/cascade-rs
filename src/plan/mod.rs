@@ -5,14 +5,14 @@
 //! - **JSON form** ([`PlanNode<JsonLogicOp>`](PlanNode)): inline
 //!   expression trees and relation-key strings; what serde reads and
 //!   writes.
-//! - **Bound form** ([`LogicOp`], [`PhysicOp`], [`Operator`]): the
+//! - **Bound form** ([`LogicOp`], [`PhysicOp`]): the
 //!   payloads the memo stores. Expressions are [`ExprId`]s into the
 //!   query's pool; children are `GroupId`s owned by a memo member.
 //! - The generic [`PlanNode`] carries either, so `PlanNode<JsonLogicOp>`
 //!   is the input boundary and `PlanNode<PhysicOp>` the output one.
 //!
 //! Naming: the word `Op` belongs exclusively to the relational-operator
-//! layer (`LogicOp`, `PhysicOp`, `Operator`); the expression layer uses
+//! layer (`LogicOp`, `PhysicOp`); the expression layer uses
 //! only `Expr` node names (`Expr`, `ColumnExpr`, `LiteralExpr`,
 //! `BinaryExpr`, plus `BinaryKind` for the kind token inside a
 //! `BinaryExpr`). Memo-side names follow db3: `Group` and `Member` —
@@ -36,52 +36,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::ExprId;
 use crate::id::TableId;
-
-/// Unified operator enum: what actually lives in a group expression.
-///
-/// Logical and physical operators are deliberately two variants of one
-/// enum (not two parallel hierarchies), so rules can match against either
-/// with a single `match` and the memo needs only one storage type.
-///
-/// Serialize-only: the memo hashes this enum for dedup (expression ids
-/// included), but plans are parsed through the JSON layer instead.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub enum Operator {
-    /// A logical (algebraic) operator.
-    Logic(LogicOp),
-    /// A physical (implementable) operator.
-    Physic(PhysicOp),
-}
-
-impl Operator {
-    pub fn as_logic(&self) -> Option<&LogicOp> {
-        match self {
-            Operator::Logic(op) => Some(op),
-            Operator::Physic(_) => None,
-        }
-    }
-
-    pub fn into_logic(self) -> Option<LogicOp> {
-        match self {
-            Operator::Logic(op) => Some(op),
-            Operator::Physic(_) => None,
-        }
-    }
-
-    pub fn expect_logic(&self) -> &LogicOp {
-        self.as_logic().expect("expected logic operator")
-    }
-
-    /// Wrap a logical operator.
-    pub fn logic(op: LogicOp) -> Self {
-        Self::Logic(op)
-    }
-
-    /// Wrap a physical operator.
-    pub fn physic(op: PhysicOp) -> Self {
-        Self::Physic(op)
-    }
-}
 
 impl<Op> PlanNode<Op> {
     /// A node with explicit children.

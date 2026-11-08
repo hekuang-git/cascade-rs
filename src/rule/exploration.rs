@@ -3,7 +3,8 @@
 use crate::error::OptimizerError;
 use crate::id::MemberId;
 use crate::memo::Memo;
-use crate::plan::{JoinOp, LogicOp, Operator};
+use crate::memo::Operator;
+use crate::plan::{JoinOp, LogicOp};
 use crate::rule::{Rule, RuleKind};
 
 /// Swap the children of an inner join.

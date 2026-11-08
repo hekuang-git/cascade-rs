@@ -10,8 +10,9 @@ use std::sync::Arc;
 
 use cascades_rs::context::PlanContext;
 use cascades_rs::id::{ExprId, GroupId};
+use cascades_rs::memo::Operator;
 use cascades_rs::memo::{Memo, MemoKey, canonical_fingerprint};
-use cascades_rs::plan::{JoinType, LogicOp, Operator, PhysicOp, PlanNode};
+use cascades_rs::plan::{JoinType, LogicOp, PhysicOp, PlanNode};
 use cascades_rs::pools::ExprPool;
 
 fn new_memo() -> Memo {

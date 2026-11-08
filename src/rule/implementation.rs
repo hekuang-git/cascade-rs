@@ -3,7 +3,8 @@
 use crate::error::OptimizerError;
 use crate::id::MemberId;
 use crate::memo::Memo;
-use crate::plan::{LogicOp, Operator, PhysicOp};
+use crate::memo::Operator;
+use crate::plan::{LogicOp, PhysicOp};
 use crate::rule::{Rule, RuleKind};
 
 /// 1:1 physical twins for scan/filter/project.

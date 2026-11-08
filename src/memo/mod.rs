@@ -65,14 +65,16 @@ use crate::context::PlanContext;
 use crate::error::OptimizerError;
 use crate::id::{ExprId, GroupId, MemberId, TableId};
 use crate::meta::Catalog;
-use crate::plan::{LogicOp, Operator, PlanNode};
+use crate::plan::{LogicOp, PlanNode};
 use crate::pools::{TableRegistry, TableSet};
 
 mod group;
 mod member;
+mod operator;
 
 pub use group::Group;
 pub use member::Member;
+pub use operator::Operator;
 
 /// Canonical fingerprint of an operator: its JSON form with a
 /// deterministic key order.
