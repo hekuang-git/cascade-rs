@@ -50,6 +50,14 @@ impl<Op> PlanNode<Op> {
             children: Vec::new(),
         }
     }
+
+    /// Preorder traversal: this node, then its children left to right.
+    pub fn visit(&self, f: &mut impl FnMut(&PlanNode<Op>)) {
+        f(self);
+        for child in &self.children {
+            child.visit(f);
+        }
+    }
 }
 
 /// Constructor shortcuts for logical plans — collapse the

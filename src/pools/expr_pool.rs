@@ -99,6 +99,31 @@ impl ExprPool {
         }
     }
 
+    /// Preorder traversal of the DAG reachable from `root`: the node
+    /// first, then its children, each id visited once even when several
+    /// parents share it.
+    pub fn visit(&self, root: ExprId, f: &mut impl FnMut(ExprId, &Expr)) {
+        let mut visited = std::collections::HashSet::new();
+        self.visit_inner(root, &mut visited, f);
+    }
+
+    fn visit_inner(
+        &self,
+        id: ExprId,
+        visited: &mut std::collections::HashSet<ExprId>,
+        f: &mut impl FnMut(ExprId, &Expr),
+    ) {
+        if !visited.insert(id) {
+            return;
+        }
+        let expr = self.expr(id);
+        f(id, expr);
+        if let Expr::Binary(binary) = expr {
+            self.visit_inner(binary.left, visited, f);
+            self.visit_inner(binary.right, visited, f);
+        }
+    }
+
     /// The set of tables `id` references. Columns already carry table
     /// ids, so this is a pure id traversal — no registry lookups.
     pub fn table_refs(&self, id: ExprId) -> TableSet {

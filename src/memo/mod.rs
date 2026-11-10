@@ -186,6 +186,32 @@ impl Memo {
         self.groups.len()
     }
 
+    /// Preorder traversal of the group graph reachable from `root`:
+    /// the group first, then the children of every member, each group
+    /// visited once even when shared (a memo is a DAG, not a tree).
+    pub fn visit_groups(&self, root: GroupId, f: &mut impl FnMut(GroupId, &Group)) {
+        let mut visited = HashSet::new();
+        self.visit_groups_inner(root, &mut visited, f);
+    }
+
+    fn visit_groups_inner(
+        &self,
+        group: GroupId,
+        visited: &mut HashSet<GroupId>,
+        f: &mut impl FnMut(GroupId, &Group),
+    ) {
+        if !visited.insert(group) {
+            return;
+        }
+        let g = self.group(group);
+        f(group, g);
+        for &member in &g.members {
+            for &child in &self.member(member).children {
+                self.visit_groups_inner(child, visited, f);
+            }
+        }
+    }
+
     /// The query's catalog.
     pub fn catalog(&self) -> &Catalog {
         self.ctx.catalog()
