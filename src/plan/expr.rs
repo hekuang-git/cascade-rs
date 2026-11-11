@@ -88,4 +88,10 @@ impl Expr {
     pub fn eq(left: ExprId, right: ExprId) -> Self {
         Self::binary(BinaryKind::Eq, left, right)
     }
+
+    /// Canonical structural key, used for interning.
+    pub fn signature(&self) -> String {
+        serde_json::to_string(&serde_json::to_value(self).expect("expr serializes"))
+            .expect("value serializes")
+    }
 }

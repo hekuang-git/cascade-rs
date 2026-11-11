@@ -37,22 +37,49 @@
 use crate::context::PlanContext;
 use crate::id::ExprId;
 use crate::meta::Catalog;
-use crate::plan::{JsonExpr, JsonLogicOp, LogicOp, PlanNode};
+use crate::plan::{
+    JsonBinaryExpr, JsonColumnExpr, JsonExpr, JsonFilterOp, JsonJoinOp, JsonLogicOp, JsonProjectOp,
+    JsonScanOp, LiteralExpr, LogicOp, PlanNode,
+};
 use crate::pools::ExprPool;
 
 /// Build the query context and lower `plan` into the bound form.
 /// The returned plan is ready for `register`.
 pub fn build(plan: &PlanNode<JsonLogicOp>) -> (PlanContext, PlanNode<LogicOp>) {
-    let catalog = Catalog::from_json_plan(plan);
+    let mut catalog = Catalog::from_json_plan(plan);
     let mut exprs = ExprPool::new();
-    let bound = lower_plan(plan, &mut exprs, &catalog);
+    let bound = lower_plan(plan, &mut exprs, &mut catalog);
     (PlanContext::new(catalog, exprs), bound)
 }
 
 /// Lower one inline expression tree to a pooled id.
 pub fn lower_expr(expr: &JsonExpr, pool: &mut ExprPool, catalog: &Catalog) -> ExprId {
-    let _ = (expr, pool, catalog);
-    todo!("lower_expr")
+    match &expr {
+        JsonExpr::Column(JsonColumnExpr { table, name }) => {
+            let table_id = catalog.id_of(table).expect("missing scan key");
+            let column_expr = crate::plan::Expr::Column(crate::plan::ColumnExpr {
+                table: table_id,
+                name: name.clone(),
+            });
+            pool.intern(column_expr)
+        }
+        JsonExpr::Literal(LiteralExpr { value }) => {
+            let literal_expr = crate::plan::Expr::Literal(crate::plan::LiteralExpr {
+                value: value.clone(),
+            });
+            pool.intern(literal_expr)
+        }
+        JsonExpr::Binary(JsonBinaryExpr { kind, left, right }) => {
+            let left_id = lower_expr(left, pool, catalog);
+            let right_id = lower_expr(right, pool, catalog);
+            let binary_expr = crate::plan::Expr::Binary(crate::plan::BinaryExpr {
+                kind: *kind,
+                left: left_id,
+                right: right_id,
+            });
+            pool.intern(binary_expr)
+        }
+    }
 }
 
 /// Lower a whole JSON plan into the bound form.
@@ -65,6 +92,51 @@ pub fn lower_plan(
     pool: &mut ExprPool,
     catalog: &Catalog,
 ) -> PlanNode<LogicOp> {
-    let _ = (plan, pool, catalog);
-    todo!("lower_plan")
+    let children = plan
+        .children
+        .iter()
+        .map(|child| lower_plan(child, pool, catalog))
+        .collect();
+
+    match &plan.op {
+        JsonLogicOp::Join(JsonJoinOp {
+            join_type,
+            predicate,
+        }) => {
+            let pred_id = lower_expr(&predicate, pool, catalog);
+            PlanNode::new(
+                LogicOp::Join(crate::plan::JoinOp {
+                    join_type: *join_type,
+                    predicate: pred_id,
+                }),
+                children,
+            )
+        }
+        JsonLogicOp::Filter(JsonFilterOp { predicate }) => {
+            let pred_id = lower_expr(&predicate, pool, catalog);
+            PlanNode::new(
+                LogicOp::Filter(crate::plan::FilterOp { predicate: pred_id }),
+                children,
+            )
+        }
+        JsonLogicOp::Project(JsonProjectOp { outputs }) => {
+            let output_ids = outputs
+                .iter()
+                .map(|output| lower_expr(output, pool, catalog))
+                .collect();
+            PlanNode::new(
+                LogicOp::Project(crate::plan::ProjectOp {
+                    outputs: output_ids,
+                }),
+                children,
+            )
+        }
+        JsonLogicOp::Scan(JsonScanOp { table }) => {
+            let tableid = catalog.get_key(table.as_str());
+            PlanNode::new(
+                LogicOp::Scan(crate::plan::ScanOp { table: tableid }),
+                children,
+            )
+        }
+    }
 }

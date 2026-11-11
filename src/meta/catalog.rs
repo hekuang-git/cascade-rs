@@ -50,6 +50,10 @@ impl Catalog {
         self.tables.intern(key)
     }
 
+    pub fn get_key(&self, key: &str) -> TableId {
+        self.tables.id_of(key).unwrap()
+    }
+
     /// The relation-key interner.
     pub fn tables(&self) -> &TableRegistry {
         &self.tables

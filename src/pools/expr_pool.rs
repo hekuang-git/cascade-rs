@@ -63,8 +63,13 @@ impl ExprPool {
     /// unconditionally; the test
     /// `structurally_equal_exprs_share_one_id` pins the contract.
     pub fn intern(&mut self, expr: Expr) -> ExprId {
+        let sig = expr.signature();
+        if let Some(&id) = self.ids.get(&sig) {
+            return id;
+        }
         let id = ExprId::new(self.exprs.len() as u32);
         self.exprs.push(expr);
+        self.ids.insert(sig, id);
         id
     }
 
