@@ -13,7 +13,7 @@ use cascades_rs::id::ExprId;
 use cascades_rs::input::register;
 use cascades_rs::memo::Memo;
 use cascades_rs::memo::Operator;
-use cascades_rs::plan::{JoinType, LogicOp, PhysicOp, PlanNode};
+use cascades_rs::plan::{Expr, JoinType, LogicOp, PhysicOp, PlanNode};
 use cascades_rs::pools::ExprPool;
 use cascades_rs::rule::{FilterPushdown, JoinCommute, JoinToHashJoin, Rule, TrivialImplementation};
 
@@ -31,12 +31,68 @@ fn memo_for(_plan: &PlanNode<LogicOp>) -> Memo {
     )))
 }
 
+fn memo_with(pool: ExprPool) -> Memo {
+    Memo::new(Arc::new(PlanContext::new(common::catalog().clone(), pool)))
+}
+
+/// Real predicates for the pushdown tests: a join condition, a left-only
+/// conjunct, a mixed conjunct, and a conjunction with one conjunct per side.
+struct Preds {
+    join: ExprId,
+    left: ExprId,
+    mixed: ExprId,
+    both: ExprId,
+    both_left: ExprId,
+    both_right: ExprId,
+}
+
+fn preds(pool: &mut ExprPool) -> Preds {
+    let (t1, t2) = (common::tid("t1"), common::tid("t2"));
+
+    let t1_id = pool.intern(Expr::column(t1, "id"));
+    let t2_fk = pool.intern(Expr::column(t2, "t1_id"));
+    let join = pool.intern(Expr::eq(t1_id, t2_fk));
+
+    let t1_age = pool.intern(Expr::column(t1, "age"));
+    let five = pool.intern(Expr::literal(5));
+    let left = pool.intern(Expr::eq(t1_age, five));
+
+    let t1_a = pool.intern(Expr::column(t1, "a"));
+    let t2_b = pool.intern(Expr::column(t2, "b"));
+    let mixed = pool.intern(Expr::eq(t1_a, t2_b));
+
+    let t1_a2 = pool.intern(Expr::column(t1, "a"));
+    let five2 = pool.intern(Expr::literal(5));
+    let both_left = pool.intern(Expr::eq(t1_a2, five2));
+    let t2_b2 = pool.intern(Expr::column(t2, "b"));
+    let seven = pool.intern(Expr::literal(7));
+    let both_right = pool.intern(Expr::eq(t2_b2, seven));
+    let both = pool.intern(Expr::and(both_left, both_right));
+
+    Preds {
+        join,
+        left,
+        mixed,
+        both,
+        both_left,
+        both_right,
+    }
+}
+
+fn join_with(
+    left: PlanNode<LogicOp>,
+    right: PlanNode<LogicOp>,
+    predicate: ExprId,
+) -> PlanNode<LogicOp> {
+    PlanNode::join(left, right, JoinType::Inner, predicate)
+}
+
 fn scan(table: &str) -> PlanNode<LogicOp> {
     PlanNode::scan(common::tid(table))
 }
 
 fn join(left: PlanNode<LogicOp>, right: PlanNode<LogicOp>) -> PlanNode<LogicOp> {
-    PlanNode::join(left, right, JoinType::Inner, JOIN_PRED)
+    join_with(left, right, JOIN_PRED)
 }
 
 fn filter_over(child: PlanNode<LogicOp>, predicate: ExprId) -> PlanNode<LogicOp> {
@@ -89,10 +145,12 @@ fn join_commute_matches_only_join_members() {
 
 #[test]
 fn filter_pushdown_pushes_single_side_conjunct() {
-    let plan = filter_over(join(scan("t1"), scan("t2")), ExprId::new(1));
-    let mut memo = memo_for(&plan);
-    let root = register(&plan, &mut memo).unwrap(); // filter group
-    let filter_member = memo.group(root).members[0];
+    let mut pool = ExprPool::new();
+    let p = preds(&mut pool);
+    let plan = filter_over(join_with(scan("t1"), scan("t2"), p.join), p.left);
+    let mut memo = memo_with(pool);
+    let filter_group = register(&plan, &mut memo).unwrap();
+    let filter_member = memo.group(filter_group).members[0];
     let join_group = memo.member(filter_member).children[0];
     let join_children = memo
         .member(memo.group(join_group).members[0])
@@ -104,50 +162,59 @@ fn filter_pushdown_pushes_single_side_conjunct() {
     assert!(rule.matches(&memo, filter_member));
     assert!(rule.apply(&mut memo, filter_member).unwrap());
 
-    // a wrapper filter group sits between the join and its left input
-    let new_join = memo.group(join_group).members[1];
-    let new_join_children = memo.member(new_join).children.clone();
-    let wrapper = new_join_children[0];
+    // filter(join(A,B)) == join(filter(A), B): the pushed join is an
+    // ALTERNATIVE in the filter's own group, not a member of the join group
+    assert_eq!(memo.group(filter_group).members.len(), 2);
+    let pushed = memo.group(filter_group).members[1];
+    assert!(matches!(
+        &memo.member(pushed).operator,
+        Operator::Logic(LogicOp::Join(_))
+    ));
+    let pushed_children = memo.member(pushed).children.clone();
+    assert_eq!(pushed_children[1], right);
+    let wrapper = pushed_children[0];
     assert_ne!(wrapper, left, "the pushed filter gets a NEW group");
-    assert_eq!(new_join_children[1], right);
     assert_eq!(memo.group(wrapper).members.len(), 1);
-    let pushed = memo.group(wrapper).members[0];
+    let wrapper_member = memo.group(wrapper).members[0];
     assert_eq!(
-        memo.member(pushed).operator,
-        Operator::logic(LogicOp::filter(ExprId::new(1)))
+        memo.member(wrapper_member).operator,
+        Operator::logic(LogicOp::filter(p.left))
     );
-    assert_eq!(memo.member(pushed).children, vec![left]);
+    assert_eq!(memo.member(wrapper_member).children, vec![left]);
 
-    // untouched: right side, root filter, original join member
+    // untouched: join group, both sides
+    assert_eq!(memo.group(join_group).members.len(), 1);
     assert_eq!(memo.group(right).members.len(), 1);
-    assert_eq!(memo.group(root).members.len(), 1);
     assert_eq!(memo.group(left).members.len(), 1);
 
-    // the conjunct is already pushed — second pass inserts nothing
+    // idempotent: wrappers and the pushed member both dedup
     assert!(!rule.apply(&mut memo, filter_member).unwrap());
+    assert_eq!(memo.group(filter_group).members.len(), 2);
 }
 
 #[test]
 fn filter_pushdown_keeps_mixed_conjuncts_above() {
-    let plan = filter_over(join(scan("t1"), scan("t2")), ExprId::new(2));
-    let mut memo = memo_for(&plan);
-    let root = register(&plan, &mut memo).unwrap();
-    let filter_member = memo.group(root).members[0];
+    let mut pool = ExprPool::new();
+    let p = preds(&mut pool);
+    let plan = filter_over(join_with(scan("t1"), scan("t2"), p.join), p.mixed);
+    let mut memo = memo_with(pool);
+    let filter_group = register(&plan, &mut memo).unwrap();
+    let filter_member = memo.group(filter_group).members[0];
     let rule = FilterPushdown;
 
     assert!(rule.matches(&memo, filter_member));
     assert!(!rule.apply(&mut memo, filter_member).unwrap());
-    assert_eq!(memo.group(root).members.len(), 1);
+    assert_eq!(memo.group(filter_group).members.len(), 1);
 }
 
 #[test]
 fn filter_pushdown_splits_conjuncts_to_both_sides() {
-    // two conjunct ids under one AND — the rule will split via the pool
-    let predicate = ExprId::new(3);
-    let plan = filter_over(join(scan("t1"), scan("t2")), predicate);
-    let mut memo = memo_for(&plan);
-    let root = register(&plan, &mut memo).unwrap();
-    let filter_member = memo.group(root).members[0];
+    let mut pool = ExprPool::new();
+    let p = preds(&mut pool);
+    let plan = filter_over(join_with(scan("t1"), scan("t2"), p.join), p.both);
+    let mut memo = memo_with(pool);
+    let filter_group = register(&plan, &mut memo).unwrap();
+    let filter_member = memo.group(filter_group).members[0];
     let join_group = memo.member(filter_member).children[0];
     let join_children = memo
         .member(memo.group(join_group).members[0])
@@ -157,15 +224,24 @@ fn filter_pushdown_splits_conjuncts_to_both_sides() {
 
     assert!(rule.apply(&mut memo, filter_member).unwrap());
 
-    // both wrappers exist, one per side, each holding its own conjunct
-    let new_join = memo.group(join_group).members[1];
-    let wrappers = memo.member(new_join).children.clone();
+    // one alternative member in the filter group, one wrapper per side
+    assert_eq!(memo.group(filter_group).members.len(), 2);
+    let pushed = memo.group(filter_group).members[1];
+    let wrappers = memo.member(pushed).children.clone();
     assert_ne!(wrappers[0], join_children[0]);
     assert_ne!(wrappers[1], join_children[1]);
-    assert_eq!(memo.group(wrappers[0]).members.len(), 1);
-    assert_eq!(memo.group(wrappers[1]).members.len(), 1);
+    let left_wrapper = memo.group(wrappers[0]).members[0];
+    let right_wrapper = memo.group(wrappers[1]).members[0];
+    assert_eq!(
+        memo.member(left_wrapper).operator,
+        Operator::logic(LogicOp::filter(p.both_left))
+    );
+    assert_eq!(
+        memo.member(right_wrapper).operator,
+        Operator::logic(LogicOp::filter(p.both_right))
+    );
 
-    // second pass: the conjuncts are already pushed
+    // idempotent
     assert!(!rule.apply(&mut memo, filter_member).unwrap());
 }
 
