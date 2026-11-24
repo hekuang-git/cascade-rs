@@ -44,6 +44,8 @@ struct Preds {
     both: ExprId,
     both_left: ExprId,
     both_right: ExprId,
+    /// `left AND mixed`: one pushable conjunct plus one that must stay.
+    partial: ExprId,
 }
 
 fn preds(pool: &mut ExprPool) -> Preds {
@@ -68,6 +70,7 @@ fn preds(pool: &mut ExprPool) -> Preds {
     let seven = pool.intern(Expr::literal(7));
     let both_right = pool.intern(Expr::eq(t2_b2, seven));
     let both = pool.intern(Expr::and(both_left, both_right));
+    let partial = pool.intern(Expr::and(left, mixed));
 
     Preds {
         join,
@@ -76,6 +79,7 @@ fn preds(pool: &mut ExprPool) -> Preds {
         both,
         both_left,
         both_right,
+        partial,
     }
 }
 
@@ -188,6 +192,55 @@ fn filter_pushdown_pushes_single_side_conjunct() {
     assert_eq!(memo.group(left).members.len(), 1);
 
     // idempotent: wrappers and the pushed member both dedup
+    assert!(!rule.apply(&mut memo, filter_member).unwrap());
+    assert_eq!(memo.group(filter_group).members.len(), 2);
+}
+
+#[test]
+fn filter_pushdown_pushes_partial_and_keeps_residual_above() {
+    let mut pool = ExprPool::new();
+    let p = preds(&mut pool);
+    let plan = filter_over(join_with(scan("t1"), scan("t2"), p.join), p.partial);
+    let mut memo = memo_with(pool);
+    let filter_group = register(&plan, &mut memo).unwrap();
+    let filter_member = memo.group(filter_group).members[0];
+    let join_group = memo.member(filter_member).children[0];
+    let join_children = memo
+        .member(memo.group(join_group).members[0])
+        .children
+        .clone();
+    let (left, right) = (join_children[0], join_children[1]);
+    let rule = FilterPushdown;
+
+    assert!(rule.apply(&mut memo, filter_member).unwrap());
+
+    // The pushed alternative is a FILTER carrying the residual conjunct,
+    // sitting in the filter's group; the pushed join lives in its own
+    // group below it.
+    assert_eq!(memo.group(filter_group).members.len(), 2);
+    let pushed = memo.group(filter_group).members[1];
+    let Operator::Logic(LogicOp::Filter(residual)) = &memo.member(pushed).operator else {
+        panic!("expected the residual filter as the alternative");
+    };
+    assert_eq!(residual.predicate, p.mixed);
+
+    let pushed_join_group = memo.member(pushed).children[0];
+    assert_eq!(memo.group(pushed_join_group).members.len(), 1);
+    let pushed_join = memo.group(pushed_join_group).members[0];
+    let pushed_children = memo.member(pushed_join).children.clone();
+    assert_eq!(pushed_children[1], right);
+
+    let wrapper = pushed_children[0];
+    assert_ne!(wrapper, left, "the pushed conjunct gets a NEW group");
+    let wrapper_member = memo.group(wrapper).members[0];
+    assert_eq!(
+        memo.member(wrapper_member).operator,
+        Operator::logic(LogicOp::filter(p.left))
+    );
+    assert_eq!(memo.member(wrapper_member).children, vec![left]);
+
+    // The original join group is untouched and the pass is idempotent.
+    assert_eq!(memo.group(join_group).members.len(), 1);
     assert!(!rule.apply(&mut memo, filter_member).unwrap());
     assert_eq!(memo.group(filter_group).members.len(), 2);
 }

@@ -108,27 +108,42 @@ impl Rule for FilterPushdown {
 
             let mut push_left = Vec::new();
             let mut push_right = Vec::new();
-            let mut residual = false;
+            let mut residual = Vec::new();
             for &conjunct in &conjuncts {
                 let refs = memo.exprs().table_refs(conjunct);
                 if refs.is_empty() {
-                    residual = true;
+                    residual.push(conjunct);
                 } else if refs.is_subset(&left_tables) && !refs.is_subset(&right_tables) {
                     push_left.push(conjunct);
                 } else if refs.is_subset(&right_tables) && !refs.is_subset(&left_tables) {
                     push_right.push(conjunct);
                 } else {
-                    residual = true;
+                    residual.push(conjunct);
                 }
             }
-            if residual || (push_left.is_empty() && push_right.is_empty()) {
+            if push_left.is_empty() && push_right.is_empty() {
                 continue;
             }
 
             let left_side = wrap(memo, &push_left, left, &mut grew)?;
             let right_side = wrap(memo, &push_right, right, &mut grew)?;
-            let insertion = memo.add_member(filter_group, op, vec![left_side, right_side])?;
-            grew |= insertion.is_new();
+            if residual.is_empty() {
+                let insertion = memo.add_member(filter_group, op, vec![left_side, right_side])?;
+                grew |= insertion.is_new();
+            } else {
+                let join_logic = op
+                    .as_logic()
+                    .expect("join member carries a logic operator")
+                    .clone();
+                grew |= keep_residual_above(
+                    memo,
+                    filter_group,
+                    join_logic,
+                    left_side,
+                    right_side,
+                    &residual,
+                )?;
+            }
         }
 
         Ok(grew)
@@ -148,4 +163,30 @@ fn wrap(
         current = group;
     }
     Ok(current)
+}
+
+/// Rebuild the filtered result when some conjuncts cannot be pushed.
+///
+/// The rewritten join is NOT equivalent to the filtered result (the
+/// residual predicates are missing), so it must not become a member of
+/// `filter_group`. Instead:
+///
+/// 1. put the rewritten join in a group of its own
+///    (`insert_group(join, vec![left_side, right_side])`);
+/// 2. chain the residual conjuncts as filter groups above that join —
+///    every conjunct but the outermost through `insert_group`;
+/// 3. add the outermost residual filter as a member of `filter_group`,
+///    with the previously built group as its child.
+///
+/// TODO: implement (Koren). Returns whether anything new was inserted.
+fn keep_residual_above(
+    memo: &mut Memo,
+    filter_group: GroupId,
+    join: LogicOp,
+    left_side: GroupId,
+    right_side: GroupId,
+    residual: &[ExprId],
+) -> Result<bool, OptimizerError> {
+    let _ = (memo, filter_group, join, left_side, right_side, residual);
+    todo!("keep residual conjuncts above the pushed join")
 }
