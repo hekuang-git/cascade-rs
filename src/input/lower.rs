@@ -46,9 +46,9 @@ use crate::pools::ExprPool;
 /// Build the query context and lower `plan` into the bound form.
 /// The returned plan is ready for `register`.
 pub fn build(plan: &PlanNode<JsonLogicOp>) -> (PlanContext, PlanNode<LogicOp>) {
-    let mut catalog = Catalog::from_json_plan(plan);
+    let catalog = Catalog::from_json_plan(plan);
     let mut exprs = ExprPool::new();
-    let bound = lower_plan(plan, &mut exprs, &mut catalog);
+    let bound = lower_plan(plan, &mut exprs, &catalog);
     (PlanContext::new(catalog, exprs), bound)
 }
 
@@ -103,7 +103,7 @@ pub fn lower_plan(
             join_type,
             predicate,
         }) => {
-            let pred_id = lower_expr(&predicate, pool, catalog);
+            let pred_id = lower_expr(predicate, pool, catalog);
             PlanNode::new(
                 LogicOp::Join(crate::plan::JoinOp {
                     join_type: *join_type,
@@ -113,7 +113,7 @@ pub fn lower_plan(
             )
         }
         JsonLogicOp::Filter(JsonFilterOp { predicate }) => {
-            let pred_id = lower_expr(&predicate, pool, catalog);
+            let pred_id = lower_expr(predicate, pool, catalog);
             PlanNode::new(
                 LogicOp::Filter(crate::plan::FilterOp { predicate: pred_id }),
                 children,
