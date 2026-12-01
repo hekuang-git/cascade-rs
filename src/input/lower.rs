@@ -5,25 +5,8 @@
 //! first, so a node is built from ids that already exist) and replaced
 //! by its [`ExprId`].
 //!
-//! # TODO: implement (Koren)
-//!
-//! ```text
-//! fn lower_expr(expr: &JsonExpr, pool: &mut ExprPool, catalog: &Catalog)
-//!     -> ExprId
-//!     // Column: resolve its relation key through catalog.id_of, then
-//!     //         intern Expr::column(table_id, name).
-//!     // Literal: intern directly.
-//!     // Binary: lower left and right first, then intern
-//!     //         Expr::binary(kind, left_id, right_id).
-//!
-//! fn lower_plan(plan: &PlanNode<JsonLogicOp>, pool: &mut ExprPool)
-//!     -> PlanNode<LogicOp>
-//!     // Recurse on children; map payloads:
-//!     //   Join    -> LogicOp::join(join_type, lower_expr(predicate))
-//!     //   Filter  -> LogicOp::filter(lower_expr(predicate))
-//!     //   Project -> LogicOp::project(outputs.map(lower_expr))
-//!     //   Scan    -> LogicOp::scan(table)
-//! ```
+//! Columns resolve their relation key through the catalog; scans
+//! resolve theirs to a `TableId`.
 //!
 //! Notes:
 //! - Lowering does not normalize expressions: identity is whatever

@@ -20,21 +20,6 @@
 //! nested invalid plan must leave the memo exactly as it was —
 //! validate-before-mutate, the same rule as `Memo::add_member`.
 //!
-//! # TODO: Step 3 — implement per this contract
-//!
-//! ```text
-//! /// Recursively check child counts. Ok(()) iff the whole tree is
-//! /// well-formed.
-//! pub fn validate(plan: &PlanNode<LogicOp>) -> Result<(), OptimizerError>;
-//!
-//! /// Validate the plan, then register it with the memo. Returns the
-//! /// root group. On validation failure the memo is untouched.
-//! pub fn register(
-//!     plan: &PlanNode<LogicOp>,
-//!     memo: &mut Memo,
-//! ) -> Result<GroupId, OptimizerError>;
-//! ```
-//!
 //! Notes:
 //! - The arity table lives on `LogicOp::expected_child_count` — adding
 //!   an operator forces an arm there, so a new operator cannot sneak

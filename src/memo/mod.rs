@@ -327,7 +327,11 @@ impl Memo {
         Ok(MemberInsertion::Inserted(MemberId::new(member_id as u32)))
     }
 
-    /// TODO: group-wrapper insert — see the contract above.
+    /// Insert `logic_op` as the first member of a new group, deduplicated
+    /// against existing expressions: a hit returns the member's existing
+    /// group, a miss births a group holding this member. Rules use this
+    /// to create wrapper groups (a pushed-down filter between a join and
+    /// its input).
     pub fn insert_group(
         &mut self,
         logic_op: LogicOp,

@@ -178,7 +178,7 @@ fn wrap(
 /// 3. add the outermost residual filter as a member of `filter_group`,
 ///    with the previously built group as its child.
 ///
-/// TODO: implement (Koren). Returns whether anything new was inserted.
+/// TODO: implement. Returns whether anything new was inserted.
 fn keep_residual_above(
     memo: &mut Memo,
     filter_group: GroupId,

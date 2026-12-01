@@ -43,9 +43,7 @@ use crate::plan::{BinaryKind, Expr};
 #[derive(Debug, Default)]
 pub struct ExprPool {
     exprs: Vec<Expr>,
-    /// Identity key (canonical JSON) → id. Empty until `intern`
-    /// deduplicates.
-    #[allow(dead_code)]
+    /// Identity key (canonical JSON) → id.
     ids: HashMap<String, ExprId>,
 }
 
@@ -54,14 +52,9 @@ impl ExprPool {
         Self::default()
     }
 
-    /// Intern `expr`, returning its id.
-    ///
-    /// TODO: structurally equal expressions must share one id — key the
-    /// `ids` map by the expression's canonical JSON
-    /// (`serde_json::to_value` first, so object keys come out sorted)
-    /// and return the existing id on a hit. The current body allocates
-    /// unconditionally; the test
-    /// `structurally_equal_exprs_share_one_id` pins the contract.
+    /// Intern `expr`, returning its id. Structurally equal expressions
+    /// share one id: the key is the canonical JSON (children are already
+    /// ids, so it stays short), and a hit returns the existing id.
     pub fn intern(&mut self, expr: Expr) -> ExprId {
         let sig = expr.signature();
         if let Some(&id) = self.ids.get(&sig) {

@@ -67,9 +67,6 @@ impl Rule for JoinToHashJoin {
     }
 
     fn apply(&self, memo: &mut Memo, member: MemberId) -> Result<bool, OptimizerError> {
-        // TODO: clone the join's join_type + predicate into a
-        // Physic(PhysicOp::HashJoin { .. }) and add_member it into
-        // the SAME group (TrivialImplementation above shows the shape).
         let join = match &memo.member(member).operator {
             Operator::Logic(LogicOp::Join(join)) => join,
             _ => return Ok(false),

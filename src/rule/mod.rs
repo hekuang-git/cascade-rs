@@ -7,59 +7,34 @@
 //! keeps getting `MemberInsertion::Existing` back, and the Step-5
 //! driver stops when a full pass inserts nothing.
 //!
-//! # TODO: Step 4 — implement the four rules per these contracts
+//! # The four rules
 //!
-//! ```text
-//! #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-//! pub enum RuleKind {
-//!     /// logic→logic alternatives inside one group; run to fixpoint
-//!     Exploration,
-//!     /// logic→physical twins; run once per member
-//!     Implementation,
-//! }
+//! Each rule is a unit struct implementing [`Rule`]:
 //!
-//! pub trait Rule {
-//!     fn name(&self) -> &'static str;
-//!     fn kind(&self) -> RuleKind;
-//!     /// Read-only applicability check.
-//!     fn matches(&self, memo: &Memo, member: MemberId) -> bool;
-//!     /// Ok(true) = the memo actually grew.
-//!     fn apply(&self, memo: &mut Memo, member: MemberId)
-//!         -> Result<bool, OptimizerError>;
-//! }
-//! ```
+//! - `JoinCommute` — exploration. Matches an inner join and inserts the
+//!   same join with its children swapped into the SAME group.
+//!   commute∘commute dedups back to the original, so it is
+//!   self-terminating. It also doubles as the hash-join build-side
+//!   chooser: both child orders exist as alternatives, and the cost
+//!   model decides.
+//! - `TrivialImplementation` — implementation. Gives scan/filter/project
+//!   their 1:1 physic twins so extraction never meets a group without a
+//!   physic member.
+//! - `JoinToHashJoin` — implementation. Inserts `Physic(HashJoin)` with
+//!   the same children.
+//! - `FilterPushdown` — exploration. Matches a filter whose child group
+//!   contains a join member; splits the predicate on `AND` and pushes
+//!   conjuncts whose referenced table set is a non-empty subset of
+//!   exactly one side. The rewritten join is an alternative in the
+//!   FILTER's group — `Join(Filter(A,p),B)` is equivalent to
+//!   `Filter(Join(A,B),p)`, but not to `Join(A,B)`, so it must not enter
+//!   the join's group. Mixed or empty conjuncts stay above; the original
+//!   filter member is kept.
 //!
-//! The four rules (each a unit struct implementing `Rule`):
-//!
-//! - `JoinCommute` — Exploration. matches: `Logic(Join{inner})`
-//!   members. apply: insert the same join with children swapped into
-//!   the same group. commute∘commute dedups back to the original —
-//!   self-terminating. (Doubling as the hash-join build-side chooser:
-//!   both child orders exist as alternatives, cost decides.)
-//! - `FilterPushdown` — Exploration. matches: `Logic(Filter)` whose
-//!   single child group contains a `Logic(Join)` member. apply: split
-//!   the predicate into conjuncts (splitting on AND only); a conjunct
-//!   whose referenced table set (the `table`s of the `Column`s inside
-//!   it) is a NON-EMPTY subset of exactly one side's reachable scan
-//!   tables is pushed down through
-//!   [`Memo::insert_group`] as a filter group between the join and that
-//!   side, and the join gains a second member pointing at the wrapper.
-//!   Mixed or empty conjuncts stay above. The original filter member is
-//!   kept — memo alternatives coexist.
-//! - `JoinToHashJoin` — Implementation. matches: `Logic(Join)` members.
-//!   apply: insert `Physic(HashJoin)` with the same children.
-//! - `TrivialImplementation` — Implementation. matches: `Logic`
-//!   Scan/Filter/Project. apply: insert the 1:1 physical twin (SeqScan /
-//!   Filter / Project) so extraction never meets a group without a
-//!   physical member.
-//!
-//! Side-table note for `FilterPushdown`: a group's reachable scan
-//! tables are the union of `ScanOp::table` over ALL members reachable
-//! through its logical members' children. A table appearing on both
-//! sides (self-join) makes every conjunct referencing it "mixed" — it
-//! stays above.
-//!
-//! Placeholder stubs below, to be replaced.
+//! A group's reachable tables are the union of `ScanOp::table` over all
+//! members reachable through its logical members' children; a table on
+//! both sides (self-join) makes every conjunct referencing it "mixed",
+//! so it stays above.
 
 use crate::error::OptimizerError;
 use crate::id::MemberId;
@@ -88,5 +63,3 @@ pub trait Rule {
     /// Apply to this member; Ok(true) = the memo actually grew.
     fn apply(&self, memo: &mut Memo, member: MemberId) -> Result<bool, OptimizerError>;
 }
-
-// TODO: the four rules — see the contracts above.
