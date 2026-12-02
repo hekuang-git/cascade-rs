@@ -1,16 +1,14 @@
-//! Expression pool and lowering — the two pieces of the pooling patch
-//! that are still to be implemented.
-//!
-//! RED until `ExprPool::intern` deduplicates and `lower` walks the JSON
-//! tree. The other pool tests (conjuncts, table refs) live in
-//! `table_refs.rs`.
+//! Expression pool and lowering: interning, bottom-up lowering, and the
+//! CNF normalization applied to filter/join predicates. The other pool
+//! tests (conjuncts, table refs) live in `table_refs.rs`.
 
 mod common;
 
 use cascades_rs::id::ExprId;
 use cascades_rs::input::{lower_expr, lower_plan};
 use cascades_rs::plan::{
-    Expr, JoinType, JsonExpr, JsonJoinOp, JsonLogicOp, JsonProjectOp, LogicOp, PlanNode,
+    BinaryKind, Expr, JoinType, JsonBinaryExpr, JsonColumnExpr, JsonExpr, JsonFilterOp, JsonJoinOp,
+    JsonLogicOp, JsonProjectOp, JsonScanOp, LogicOp, PlanNode,
 };
 use cascades_rs::pools::ExprPool;
 
@@ -132,7 +130,8 @@ fn lower_plan_preserves_shape_and_interns_predicates() {
     let LogicOp::Join(join) = &bound.op else {
         panic!("root should be a join");
     };
-    assert!(matches!(pool.expr(join.predicate), Expr::Column(_)));
+    assert_eq!(join.conjuncts.len(), 1);
+    assert!(matches!(pool.expr(join.conjuncts[0]), Expr::Column(_)));
     assert_eq!(bound.children.len(), 2);
 
     let LogicOp::Project(project) = &bound.children[1].op else {
@@ -156,4 +155,54 @@ fn lowering_reuses_ids_for_equal_predicates() {
     let second = lower_expr(&json, &mut pool, common::catalog());
     assert_eq!(first, second);
     assert_eq!(pool.len(), 1);
+}
+
+fn json_col(table: &str, name: &str) -> JsonExpr {
+    JsonExpr::Column(JsonColumnExpr {
+        table: table.into(),
+        name: name.into(),
+    })
+}
+
+fn json_and(left: JsonExpr, right: JsonExpr) -> JsonExpr {
+    JsonExpr::Binary(JsonBinaryExpr {
+        kind: BinaryKind::And,
+        left: Box::new(left),
+        right: Box::new(right),
+    })
+}
+
+fn filter_plan(predicate: JsonExpr) -> PlanNode<JsonLogicOp> {
+    let scan = PlanNode::new(JsonLogicOp::Scan(JsonScanOp { table: "t1".into() }), vec![]);
+    PlanNode::new(JsonLogicOp::Filter(JsonFilterOp { predicate }), vec![scan])
+}
+
+#[test]
+fn lowering_normalizes_conjunct_lists() {
+    let mut pool = ExprPool::new();
+    let catalog = common::catalog();
+
+    let a = json_col("t1", "a");
+    let b = json_col("t1", "b");
+
+    // nested AND with a duplicate, in a different order
+    let plan1 = filter_plan(json_and(b.clone(), json_and(a.clone(), b.clone())));
+    let plan2 = filter_plan(json_and(a, b));
+
+    let bound1 = lower_plan(&plan1, &mut pool, catalog);
+    let bound2 = lower_plan(&plan2, &mut pool, catalog);
+
+    let LogicOp::Filter(first) = &bound1.op else {
+        unreachable!()
+    };
+    let LogicOp::Filter(second) = &bound2.op else {
+        unreachable!()
+    };
+
+    assert_eq!(first.conjuncts.len(), 2, "flattened and deduplicated");
+    assert_eq!(
+        first.conjuncts, second.conjuncts,
+        "canonical order independent of input order"
+    );
+    assert!(first.conjuncts.windows(2).all(|w| w[0] < w[1]));
 }

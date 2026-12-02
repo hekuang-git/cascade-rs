@@ -27,33 +27,35 @@ pub enum PhysicOp {
     /// side is JoinCommute's job, which is the whole point of this demo.
     HashJoin {
         join_type: JoinType,
-        predicate: ExprId,
+        conjuncts: Vec<ExprId>,
     },
     /// Nested-loop join: fallback for non-equi joins.
     NestedLoopJoin {
         join_type: JoinType,
-        predicate: ExprId,
+        conjuncts: Vec<ExprId>,
     },
     /// Sequential table scan.
     SeqScan { table: TableId },
     /// A filter that survived pushdown into the physical plan.
-    Filter { predicate: ExprId },
+    Filter { conjuncts: Vec<ExprId> },
     /// A projection carried into the physical plan.
     Project { outputs: Vec<ExprId> },
 }
 
 impl PhysicOp {
-    pub fn hash_join(join_type: JoinType, predicate: ExprId) -> Self {
+    pub fn hash_join(join_type: JoinType, mut conjuncts: Vec<ExprId>) -> Self {
+        crate::plan::logic::normalize_conjuncts(&mut conjuncts);
         Self::HashJoin {
             join_type,
-            predicate,
+            conjuncts,
         }
     }
 
-    pub fn nested_loop_join(join_type: JoinType, predicate: ExprId) -> Self {
+    pub fn nested_loop_join(join_type: JoinType, mut conjuncts: Vec<ExprId>) -> Self {
+        crate::plan::logic::normalize_conjuncts(&mut conjuncts);
         Self::NestedLoopJoin {
             join_type,
-            predicate,
+            conjuncts,
         }
     }
 
@@ -61,8 +63,10 @@ impl PhysicOp {
         Self::SeqScan { table }
     }
 
-    pub fn filter(predicate: ExprId) -> Self {
-        Self::Filter { predicate }
+    pub fn filter(mut conjuncts: Vec<ExprId>) -> Self {
+        crate::plan::logic::normalize_conjuncts(&mut conjuncts);
+        debug_assert!(!conjuncts.is_empty(), "a filter needs a predicate");
+        Self::Filter { conjuncts }
     }
 
     pub fn project(outputs: Vec<ExprId>) -> Self {

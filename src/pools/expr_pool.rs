@@ -35,7 +35,7 @@
 
 use std::collections::HashMap;
 
-use super::table::TableSet;
+use super::table::{TableRegistry, TableSet};
 use crate::id::ExprId;
 use crate::plan::{BinaryKind, Expr};
 
@@ -64,6 +64,25 @@ impl ExprPool {
         self.exprs.push(expr);
         self.ids.insert(sig, id);
         id
+    }
+
+    /// Render `id` as a compact s-expression with relation names, for
+    /// debugging and assertion messages.
+    pub fn render(&self, id: ExprId, tables: &TableRegistry) -> String {
+        match self.expr(id) {
+            Expr::Column(column) => format!(
+                "{}.{}",
+                tables.name(column.table).unwrap_or("?"),
+                column.name
+            ),
+            Expr::Literal(literal) => literal.value.to_string(),
+            Expr::Binary(binary) => format!(
+                "({} {} {})",
+                format!("{:?}", binary.kind).to_lowercase(),
+                self.render(binary.left, tables),
+                self.render(binary.right, tables)
+            ),
+        }
     }
 
     /// The expression behind `id`.

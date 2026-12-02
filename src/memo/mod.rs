@@ -65,7 +65,7 @@ use crate::context::PlanContext;
 use crate::error::OptimizerError;
 use crate::id::{ExprId, GroupId, MemberId, TableId};
 use crate::meta::Catalog;
-use crate::plan::{LogicOp, PlanNode};
+use crate::plan::{LogicOp, PhysicOp, PlanNode};
 use crate::pools::{TableRegistry, TableSet};
 
 mod group;
@@ -237,6 +237,98 @@ impl Memo {
         self.ctx.expr(id)
     }
 
+    /// Render an expression with relation names, for debugging.
+    pub fn render_expr(&self, id: ExprId) -> String {
+        self.exprs().render(id, self.tables())
+    }
+
+    /// A human-readable dump of every group and member, with predicates
+    /// resolved through the pool. Useful in assertion messages.
+    pub fn dump(&self) -> String {
+        let mut out = String::new();
+        for (index, group) in self.groups.iter().enumerate() {
+            out.push_str(&format!("G{index}:\n"));
+            for &member_id in &group.members {
+                let member = self.member(member_id);
+                let children: Vec<String> =
+                    member.children.iter().map(ToString::to_string).collect();
+                out.push_str(&format!(
+                    "  M{}: {}  children=[{}]\n",
+                    member_id.raw(),
+                    self.describe_operator(&member.operator),
+                    children.join(", ")
+                ));
+            }
+        }
+        out
+    }
+
+    fn render_conjuncts(&self, conjuncts: &[ExprId]) -> String {
+        if conjuncts.is_empty() {
+            return "true".to_string();
+        }
+        conjuncts
+            .iter()
+            .map(|&id| self.render_expr(id))
+            .collect::<Vec<_>>()
+            .join(" AND ")
+    }
+
+    fn describe_operator(&self, operator: &Operator) -> String {
+        match operator {
+            Operator::Logic(LogicOp::Scan(scan)) => {
+                format!("scan({})", self.tables().name(scan.table).unwrap_or("?"))
+            }
+            Operator::Logic(LogicOp::Filter(filter)) => {
+                format!("filter({})", self.render_conjuncts(&filter.conjuncts))
+            }
+            Operator::Logic(LogicOp::Project(project)) => format!(
+                "project[{}]",
+                project
+                    .outputs
+                    .iter()
+                    .map(|&id| self.render_expr(id))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Operator::Logic(LogicOp::Join(join)) => format!(
+                "join({:?}, {})",
+                join.join_type,
+                self.render_conjuncts(&join.conjuncts)
+            ),
+            Operator::Physic(PhysicOp::SeqScan { table }) => {
+                format!("seq_scan({})", self.tables().name(*table).unwrap_or("?"))
+            }
+            Operator::Physic(PhysicOp::Filter { conjuncts }) => {
+                format!("physic_filter({})", self.render_conjuncts(conjuncts))
+            }
+            Operator::Physic(PhysicOp::HashJoin {
+                join_type,
+                conjuncts,
+            }) => format!(
+                "hash_join({:?}, {})",
+                join_type,
+                self.render_conjuncts(conjuncts)
+            ),
+            Operator::Physic(PhysicOp::NestedLoopJoin {
+                join_type,
+                conjuncts,
+            }) => format!(
+                "nested_loop_join({:?}, {})",
+                join_type,
+                self.render_conjuncts(conjuncts)
+            ),
+            Operator::Physic(PhysicOp::Project { outputs }) => format!(
+                "physic_project[{}]",
+                outputs
+                    .iter()
+                    .map(|&id| self.render_expr(id))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+
     /// The set of tables the logical members under `group` can produce:
     /// the union of every `Scan` reachable through their children.
     ///
@@ -298,15 +390,7 @@ impl Memo {
                 group_id
             )));
         }
-        children.iter().try_for_each(|&child_id| {
-            if child_id.index() >= self.groups.len() {
-                return Err(OptimizerError::Memo(format!(
-                    "Child GroupId {} out of bounds",
-                    child_id
-                )));
-            }
-            Ok(())
-        })?;
+        self.validate_children(&children)?;
 
         let key = MemoKey::new(&operator, &children);
         if let Some(&member_id) = self.dedup.get(&key) {
@@ -332,11 +416,19 @@ impl Memo {
     /// group, a miss births a group holding this member. Rules use this
     /// to create wrapper groups (a pushed-down filter between a join and
     /// its input).
+    ///
+    /// The returned group is NOT attached to anything: it becomes
+    /// reachable only when a member references it through `children`.
+    /// Callers that create intermediate groups must link them before
+    /// returning; the memo has no garbage collector, so an unlinked
+    /// group is simply never visited.
     pub fn insert_group(
         &mut self,
         logic_op: LogicOp,
         children: Vec<GroupId>,
     ) -> Result<(GroupId, MemberInsertion), OptimizerError> {
+        self.validate_children(&children)?;
+
         let operator = Operator::Logic(logic_op);
         let key = MemoKey::new(&operator, &children);
         if let Some(&member_id) = self.dedup.get(&key) {
@@ -344,12 +436,46 @@ impl Memo {
             return Ok((group_id, MemberInsertion::Existing(member_id)));
         }
 
+        // Allocate the member and the group together: a group is born
+        // holding its first member, never empty, and a failed child
+        // validation above leaves no state behind.
         let group_id = GroupId::new(self.groups.len() as u32);
+        let member_id = self.append_member(group_id, operator, children);
         self.groups.push(Group {
             id: group_id,
-            members: Vec::new(),
+            members: vec![member_id],
         });
-        let insertion = self.add_member(group_id, operator, children)?;
-        Ok((group_id, insertion))
+        self.dedup.insert(key, member_id);
+        Ok((group_id, MemberInsertion::Inserted(member_id)))
+    }
+
+    /// Allocate a member and append it to the members arena. The caller
+    /// decides which group it belongs to and when to link it.
+    fn append_member(
+        &mut self,
+        group_id: GroupId,
+        operator: Operator,
+        children: Vec<GroupId>,
+    ) -> MemberId {
+        let member_id = MemberId::new(self.members.len() as u32);
+        self.members.push(Member {
+            id: member_id,
+            group: group_id,
+            operator,
+            children,
+        });
+        member_id
+    }
+
+    fn validate_children(&self, children: &[GroupId]) -> Result<(), OptimizerError> {
+        children.iter().try_for_each(|&child_id| {
+            if child_id.index() >= self.groups.len() {
+                return Err(OptimizerError::Memo(format!(
+                    "Child GroupId {} out of bounds",
+                    child_id
+                )));
+            }
+            Ok(())
+        })
     }
 }

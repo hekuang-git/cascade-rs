@@ -97,7 +97,12 @@ fn scan(table: &str) -> PlanNode<LogicOp> {
 
 #[test]
 fn plan_visit_works_for_bound_trees_too() {
-    let plan = PlanNode::join(scan("t1"), scan("t2"), JoinType::Inner, ExprId::new(0));
+    let plan = PlanNode::join(
+        scan("t1"),
+        scan("t2"),
+        JoinType::Inner,
+        vec![ExprId::new(0)],
+    );
 
     let mut count = 0;
     let mut first = None;
@@ -168,10 +173,10 @@ fn group_label(memo: &Memo, group: GroupId) -> Label {
 #[test]
 fn memo_visit_groups_is_preorder_over_the_group_graph() {
     let plan = PlanNode::join(
-        PlanNode::filter(scan("t1"), ExprId::new(1)),
+        PlanNode::filter(scan("t1"), vec![ExprId::new(1)]),
         scan("t2"),
         JoinType::Inner,
-        ExprId::new(0),
+        vec![ExprId::new(0)],
     );
     let (memo, root) = registered(&plan);
 
@@ -190,7 +195,12 @@ fn memo_visit_groups_is_preorder_over_the_group_graph() {
 fn memo_visit_groups_visits_a_shared_child_once() {
     // Self-join on one relation: both children resolve to the same
     // group, so the graph has two groups, not three.
-    let plan = PlanNode::join(scan("t1"), scan("t1"), JoinType::Inner, ExprId::new(0));
+    let plan = PlanNode::join(
+        scan("t1"),
+        scan("t1"),
+        JoinType::Inner,
+        vec![ExprId::new(0)],
+    );
     let (memo, root) = registered(&plan);
 
     let mut visited = Vec::new();

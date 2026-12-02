@@ -17,6 +17,12 @@ use crate::id::TableId;
 #[serde(rename_all = "snake_case")]
 pub enum JoinType {
     Inner,
+    LeftOuter,
+    RightOuter,
+    FullOuter,
+    Semi,
+    Anti,
+    Cross,
 }
 
 /// Payload of a logical scan: the source relation.
@@ -32,17 +38,27 @@ pub struct ScanOp {
     pub table: TableId,
 }
 
-/// Payload of a logical join: flavor plus predicate id.
+/// Payload of a logical join: flavor plus the ON condition as a CNF
+/// list of conjuncts.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct JoinOp {
     pub join_type: JoinType,
-    pub predicate: ExprId,
+    pub conjuncts: Vec<ExprId>,
 }
 
-/// Payload of a logical filter: predicate id.
+/// Payload of a logical filter: the WHERE condition as a CNF list of
+/// conjuncts.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FilterOp {
-    pub predicate: ExprId,
+    pub conjuncts: Vec<ExprId>,
+}
+
+/// Canonical order for a conjunct list: sorted by expression id, no
+/// duplicates. AND is associative, commutative and idempotent, so this
+/// is a representation normalization, not a semantic rewrite.
+pub fn normalize_conjuncts(conjuncts: &mut Vec<ExprId>) {
+    conjuncts.sort_unstable();
+    conjuncts.dedup();
 }
 
 /// Payload of a logical projection: output expression ids.
@@ -69,19 +85,22 @@ impl ScanOp {
 }
 
 impl JoinOp {
-    /// Join with the given flavor and predicate.
-    pub fn new(join_type: JoinType, predicate: ExprId) -> Self {
+    /// Join with the given flavor and CNF condition.
+    pub fn new(join_type: JoinType, mut conjuncts: Vec<ExprId>) -> Self {
+        normalize_conjuncts(&mut conjuncts);
         Self {
             join_type,
-            predicate,
+            conjuncts,
         }
     }
 }
 
 impl FilterOp {
-    /// Filter by `predicate`.
-    pub fn new(predicate: ExprId) -> Self {
-        Self { predicate }
+    /// Filter by the given CNF condition.
+    pub fn new(mut conjuncts: Vec<ExprId>) -> Self {
+        normalize_conjuncts(&mut conjuncts);
+        debug_assert!(!conjuncts.is_empty(), "a filter needs a predicate");
+        Self { conjuncts }
     }
 }
 
@@ -97,12 +116,12 @@ impl LogicOp {
         Self::Scan(ScanOp::new(table))
     }
 
-    pub fn filter(predicate: ExprId) -> Self {
-        Self::Filter(FilterOp::new(predicate))
+    pub fn filter(conjuncts: Vec<ExprId>) -> Self {
+        Self::Filter(FilterOp::new(conjuncts))
     }
 
-    pub fn join(join_type: JoinType, predicate: ExprId) -> Self {
-        Self::Join(JoinOp::new(join_type, predicate))
+    pub fn join(join_type: JoinType, conjuncts: Vec<ExprId>) -> Self {
+        Self::Join(JoinOp::new(join_type, conjuncts))
     }
 
     pub fn project(outputs: Vec<ExprId>) -> Self {

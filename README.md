@@ -92,12 +92,14 @@ boundary:
   per range instance — alias-qualified (`t1#0`, `t1#1`) when the same table
   appears twice. Equal keys mean the same relation; no name resolution, alias
   handling or scope analysis happens here.
-- **Expressions.** Identity is *structural*: two expressions are the same iff
-  their canonical form is the same. **No normalization is performed.** `1+3`
-  and `3+1` are two expressions; `a AND b` and `b AND a` are two predicates. If
-  the producer wants semantically equivalent forms to share an identity, it
-  must normalize them before emitting JSON. Memo deduplication inherits this
-  rule.
+- **Expressions.** Identity is *structural*: `1+3` and `3+1` are different
+  expressions, and no algebraic normalization is performed on expression
+  trees. **Top-level conjunct lists** of filter and join predicates are
+  canonicalized, however: nested `AND`s are flattened, duplicates removed, and
+  conjuncts sorted by expression id. So `a AND b` and `b AND a` are the same
+  filter/join predicate; this does not reorder anything inside a larger
+  expression tree (for example under an `OR`). Memo deduplication inherits
+  these rules.
 
 Only arity is validated (scan 0 children, filter/project 1, join 2). Semantic
 validity — types, existing columns, valid join conditions — is the producer's

@@ -33,7 +33,7 @@ fn scan_node(table: &str) -> PlanNode<Operator> {
 
 fn join_node(left: PlanNode<Operator>, right: PlanNode<Operator>) -> PlanNode<Operator> {
     PlanNode::new(
-        Operator::logic(LogicOp::join(JoinType::Inner, pred())),
+        Operator::logic(LogicOp::join(JoinType::Inner, vec![pred()])),
         vec![left, right],
     )
 }
@@ -47,7 +47,7 @@ fn seq_scan_op(table: &str) -> Operator {
 }
 
 fn join_op() -> Operator {
-    Operator::logic(LogicOp::join(JoinType::Inner, pred()))
+    Operator::logic(LogicOp::join(JoinType::Inner, vec![pred()]))
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn dedup_is_sensitive_to_predicate() {
     let mut memo = new_memo();
     let g = memo.add_plan(&scan_node("t0")).unwrap();
 
-    let mk = |pred: ExprId| Operator::logic(LogicOp::filter(pred));
+    let mk = |pred: ExprId| Operator::logic(LogicOp::filter(vec![pred]));
     let a = memo.add_member(g, mk(ExprId::new(1)), vec![]).unwrap().id();
     let b = memo.add_member(g, mk(ExprId::new(2)), vec![]).unwrap().id();
 
@@ -241,5 +241,23 @@ fn memo_key_identity_binds_node_and_children() {
     assert_ne!(
         MemoKey::new(&scan_op("t1"), &[g3]),
         MemoKey::new(&scan_op("t2"), &[g3])
+    );
+}
+
+#[test]
+fn insert_group_with_dangling_child_leaves_no_group() {
+    let mut memo = new_memo();
+    let before = memo.group_count();
+
+    let result = memo.insert_group(
+        LogicOp::filter(vec![ExprId::new(0)]),
+        vec![GroupId::new(42)],
+    );
+
+    assert!(result.is_err());
+    assert_eq!(
+        memo.group_count(),
+        before,
+        "a failed insert must not leave a half-built group"
     );
 }

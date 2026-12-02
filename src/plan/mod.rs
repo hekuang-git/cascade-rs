@@ -67,8 +67,8 @@ impl PlanNode<LogicOp> {
         Self::leaf(LogicOp::scan(table))
     }
 
-    pub fn filter(child: PlanNode<LogicOp>, predicate: ExprId) -> Self {
-        Self::new(LogicOp::filter(predicate), vec![child])
+    pub fn filter(child: PlanNode<LogicOp>, conjuncts: Vec<ExprId>) -> Self {
+        Self::new(LogicOp::filter(conjuncts), vec![child])
     }
 
     pub fn project(child: PlanNode<LogicOp>, outputs: Vec<ExprId>) -> Self {
@@ -79,9 +79,9 @@ impl PlanNode<LogicOp> {
         left: PlanNode<LogicOp>,
         right: PlanNode<LogicOp>,
         join_type: JoinType,
-        predicate: ExprId,
+        conjuncts: Vec<ExprId>,
     ) -> Self {
-        Self::new(LogicOp::join(join_type, predicate), vec![left, right])
+        Self::new(LogicOp::join(join_type, conjuncts), vec![left, right])
     }
 }
 

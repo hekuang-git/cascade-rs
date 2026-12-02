@@ -21,8 +21,8 @@ use crate::context::PlanContext;
 use crate::id::ExprId;
 use crate::meta::Catalog;
 use crate::plan::{
-    JsonBinaryExpr, JsonColumnExpr, JsonExpr, JsonFilterOp, JsonJoinOp, JsonLogicOp, JsonProjectOp,
-    JsonScanOp, LiteralExpr, LogicOp, PlanNode,
+    BinaryKind, JsonBinaryExpr, JsonColumnExpr, JsonExpr, JsonFilterOp, JsonJoinOp, JsonLogicOp,
+    JsonProjectOp, JsonScanOp, LiteralExpr, LogicOp, PlanNode,
 };
 use crate::pools::ExprPool;
 
@@ -65,6 +65,30 @@ pub fn lower_expr(expr: &JsonExpr, pool: &mut ExprPool, catalog: &Catalog) -> Ex
     }
 }
 
+/// Lower a predicate into its CNF conjuncts: top-level `AND`s are
+/// flattened; each resulting atom is lowered and interned. The operator
+/// constructors then canonicalize the list (sort by id, dedup).
+fn lower_conjuncts(expr: &JsonExpr, pool: &mut ExprPool, catalog: &Catalog) -> Vec<ExprId> {
+    let mut out = Vec::new();
+    collect_conjuncts(expr, pool, catalog, &mut out);
+    out
+}
+
+fn collect_conjuncts(
+    expr: &JsonExpr,
+    pool: &mut ExprPool,
+    catalog: &Catalog,
+    out: &mut Vec<ExprId>,
+) {
+    match expr {
+        JsonExpr::Binary(binary) if binary.kind == BinaryKind::And => {
+            collect_conjuncts(&binary.left, pool, catalog, out);
+            collect_conjuncts(&binary.right, pool, catalog, out);
+        }
+        _ => out.push(lower_expr(expr, pool, catalog)),
+    }
+}
+
 /// Lower a whole JSON plan into the bound form.
 ///
 /// `catalog` must already have interned every scan key (that is what
@@ -86,21 +110,12 @@ pub fn lower_plan(
             join_type,
             predicate,
         }) => {
-            let pred_id = lower_expr(predicate, pool, catalog);
-            PlanNode::new(
-                LogicOp::Join(crate::plan::JoinOp {
-                    join_type: *join_type,
-                    predicate: pred_id,
-                }),
-                children,
-            )
+            let conjuncts = lower_conjuncts(predicate, pool, catalog);
+            PlanNode::new(LogicOp::join(*join_type, conjuncts), children)
         }
         JsonLogicOp::Filter(JsonFilterOp { predicate }) => {
-            let pred_id = lower_expr(predicate, pool, catalog);
-            PlanNode::new(
-                LogicOp::Filter(crate::plan::FilterOp { predicate: pred_id }),
-                children,
-            )
+            let conjuncts = lower_conjuncts(predicate, pool, catalog);
+            PlanNode::new(LogicOp::filter(conjuncts), children)
         }
         JsonLogicOp::Project(JsonProjectOp { outputs }) => {
             let output_ids = outputs

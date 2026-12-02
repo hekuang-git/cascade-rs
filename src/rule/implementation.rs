@@ -36,7 +36,7 @@ impl Rule for TrivialImplementation {
                 Operator::physic(PhysicOp::seq_scan(scan.table))
             }
             Operator::Logic(LogicOp::Filter(filter)) => {
-                Operator::physic(PhysicOp::filter(filter.predicate))
+                Operator::physic(PhysicOp::filter(filter.conjuncts.clone()))
             }
             Operator::Logic(LogicOp::Project(project)) => {
                 Operator::physic(PhysicOp::project(project.outputs.clone()))
@@ -72,7 +72,7 @@ impl Rule for JoinToHashJoin {
             _ => return Ok(false),
         };
 
-        let physic = Operator::physic(PhysicOp::hash_join(join.join_type, join.predicate));
+        let physic = Operator::physic(PhysicOp::hash_join(join.join_type, join.conjuncts.clone()));
         let children = memo.member(member).children.clone();
         Ok(memo
             .add_member(memo.member(member).group, physic, children)?

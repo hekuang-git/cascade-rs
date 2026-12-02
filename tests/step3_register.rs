@@ -32,7 +32,7 @@ fn scan(table: &str) -> PlanNode<LogicOp> {
 }
 
 fn filter(child: PlanNode<LogicOp>) -> PlanNode<LogicOp> {
-    PlanNode::filter(child, pred())
+    PlanNode::filter(child, vec![pred()])
 }
 
 fn project(child: PlanNode<LogicOp>) -> PlanNode<LogicOp> {
@@ -40,7 +40,7 @@ fn project(child: PlanNode<LogicOp>) -> PlanNode<LogicOp> {
 }
 
 fn join(left: PlanNode<LogicOp>, right: PlanNode<LogicOp>) -> PlanNode<LogicOp> {
-    PlanNode::join(left, right, JoinType::Inner, pred())
+    PlanNode::join(left, right, JoinType::Inner, vec![pred()])
 }
 
 #[test]

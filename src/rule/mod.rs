@@ -23,13 +23,13 @@
 //! - `JoinToHashJoin` — implementation. Inserts `Physic(HashJoin)` with
 //!   the same children.
 //! - `FilterPushdown` — exploration. Matches a filter whose child group
-//!   contains a join member; splits the predicate on `AND` and pushes
-//!   conjuncts whose referenced table set is a non-empty subset of
-//!   exactly one side. The rewritten join is an alternative in the
-//!   FILTER's group — `Join(Filter(A,p),B)` is equivalent to
+//!   contains a join member; classifies the filter's conjunct list and
+//!   pushes each non-empty single-side subset below the join as one
+//!   FilterOp. The rewritten join is an alternative in the FILTER's
+//!   group — `Join(Filter(A,p),B)` is equivalent to
 //!   `Filter(Join(A,B),p)`, but not to `Join(A,B)`, so it must not enter
-//!   the join's group. Mixed or empty conjuncts stay above; the original
-//!   filter member is kept.
+//!   the join's group. Unpushed conjuncts become one FilterOp above the
+//!   rewritten join; the original filter member is kept.
 //!
 //! A group's reachable tables are the union of `ScanOp::table` over all
 //! members reachable through its logical members' children; a table on

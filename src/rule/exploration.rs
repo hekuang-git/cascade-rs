@@ -4,7 +4,7 @@ use crate::error::OptimizerError;
 use crate::id::{ExprId, GroupId, MemberId};
 use crate::memo::Memo;
 use crate::memo::Operator;
-use crate::plan::{JoinOp, LogicOp};
+use crate::plan::{JoinType, LogicOp};
 use crate::rule::{Rule, RuleKind};
 
 /// Swap the children of an inner join.
@@ -37,10 +37,11 @@ impl Rule for JoinCommute {
         let Operator::Logic(LogicOp::Join(join_op)) = &operator else {
             return Ok(false);
         };
-        let mirror_op = LogicOp::Join(JoinOp {
-            join_type: join_op.join_type,
-            predicate: join_op.predicate,
-        });
+        if join_op.join_type != JoinType::Inner {
+            return Ok(false);
+        }
+        let mirror_op = LogicOp::join(join_op.join_type, join_op.conjuncts.clone());
+
         let mirrored = vec![children[1], children[0]];
         Ok(memo
             .add_member(group, Operator::Logic(mirror_op), mirrored)?
@@ -75,12 +76,12 @@ impl Rule for FilterPushdown {
     }
 
     fn apply(&self, memo: &mut Memo, id: MemberId) -> Result<bool, OptimizerError> {
-        let (filter_group, predicate, child_group) = {
+        let (filter_group, conjuncts, child_group) = {
             let m = memo.member(id);
             let Operator::Logic(LogicOp::Filter(f)) = &m.operator else {
                 return Ok(false);
             };
-            (m.group, f.predicate, m.children[0])
+            (m.group, f.conjuncts.clone(), m.children[0])
         };
 
         let join_members: Vec<MemberId> = memo
@@ -95,7 +96,6 @@ impl Rule for FilterPushdown {
                 )
             })
             .collect();
-        let conjuncts = memo.exprs().conjuncts(predicate);
         let mut grew = false;
 
         for join_member in join_members {
@@ -103,45 +103,53 @@ impl Rule for FilterPushdown {
                 let m = memo.member(join_member);
                 (m.children.clone(), m.operator.clone())
             };
+            let join_logic = op
+                .as_logic()
+                .expect("join member carries a logic operator")
+                .clone();
+            let LogicOp::Join(join_op) = &join_logic else {
+                continue;
+            };
+            if join_op.join_type != JoinType::Inner {
+                continue;
+            }
+
             let (left, right) = (children[0], children[1]);
             let (left_tables, right_tables) = (memo.tables_of(left), memo.tables_of(right));
 
             let mut push_left = Vec::new();
             let mut push_right = Vec::new();
-            let mut residual = Vec::new();
+            let mut unpushed = Vec::new();
             for &conjunct in &conjuncts {
-                let refs = memo.exprs().table_refs(conjunct);
-                if refs.is_empty() {
-                    residual.push(conjunct);
-                } else if refs.is_subset(&left_tables) && !refs.is_subset(&right_tables) {
+                let used = memo.exprs().table_refs(conjunct);
+                if used.is_empty() {
+                    unpushed.push(conjunct);
+                } else if used.is_subset(&left_tables) && !used.is_subset(&right_tables) {
                     push_left.push(conjunct);
-                } else if refs.is_subset(&right_tables) && !refs.is_subset(&left_tables) {
+                } else if used.is_subset(&right_tables) && !used.is_subset(&left_tables) {
                     push_right.push(conjunct);
                 } else {
-                    residual.push(conjunct);
+                    // used is in either side (should not in both side)
+                    unpushed.push(conjunct);
                 }
             }
             if push_left.is_empty() && push_right.is_empty() {
                 continue;
             }
 
-            let left_side = wrap(memo, &push_left, left, &mut grew)?;
-            let right_side = wrap(memo, &push_right, right, &mut grew)?;
-            if residual.is_empty() {
+            let left_side = push_filter_to_side(memo, push_left, left, &mut grew)?;
+            let right_side = push_filter_to_side(memo, push_right, right, &mut grew)?;
+            if unpushed.is_empty() {
                 let insertion = memo.add_member(filter_group, op, vec![left_side, right_side])?;
                 grew |= insertion.is_new();
             } else {
-                let join_logic = op
-                    .as_logic()
-                    .expect("join member carries a logic operator")
-                    .clone();
-                grew |= keep_residual_above(
+                grew |= keep_unpushed_above(
                     memo,
                     filter_group,
                     join_logic,
                     left_side,
                     right_side,
-                    &residual,
+                    unpushed,
                 )?;
             }
         }
@@ -150,43 +158,34 @@ impl Rule for FilterPushdown {
     }
 }
 
-fn wrap(
+/// Push a non-empty conjunct list below `side`: one FilterOp, one group.
+fn push_filter_to_side(
     memo: &mut Memo,
-    conjuncts: &[ExprId],
+    conjuncts: Vec<ExprId>,
     side: GroupId,
     grew: &mut bool,
 ) -> Result<GroupId, OptimizerError> {
-    let mut current = side;
-    for &conjunct in conjuncts.iter().rev() {
-        let (group, insertion) = memo.insert_group(LogicOp::filter(conjunct), vec![current])?;
-        *grew |= insertion.is_new();
-        current = group;
+    if conjuncts.is_empty() {
+        return Ok(side);
     }
-    Ok(current)
+    let (group, insertion) = memo.insert_group(LogicOp::filter(conjuncts), vec![side])?;
+    *grew |= insertion.is_new();
+    Ok(group)
 }
 
 /// Rebuild the filtered result when some conjuncts cannot be pushed.
 ///
-/// The rewritten join is NOT equivalent to the filtered result (the
-/// residual predicates are missing), so it must not become a member of
-/// `filter_group`. Instead:
-///
-/// 1. put the rewritten join in a group of its own
-///    (`insert_group(join, vec![left_side, right_side])`);
-/// 2. chain the residual conjuncts as filter groups above that join —
-///    every conjunct but the outermost through `insert_group`;
-/// 3. add the outermost residual filter as a member of `filter_group`,
-///    with the previously built group as its child.
-///
-/// TODO: implement. Returns whether anything new was inserted.
-fn keep_residual_above(
+/// The rewritten join is not equivalent to the filtered result (the
+/// unpushed conjuncts are missing), so it gets a group of its own; the
+/// unpushed list becomes one FilterOp in the original filter group.
+fn keep_unpushed_above(
     memo: &mut Memo,
     filter_group: GroupId,
     join: LogicOp,
     left_side: GroupId,
     right_side: GroupId,
-    residual: &[ExprId],
+    unpushed: Vec<ExprId>,
 ) -> Result<bool, OptimizerError> {
-    let _ = (memo, filter_group, join, left_side, right_side, residual);
-    todo!("keep residual conjuncts above the pushed join")
+    let _ = (memo, filter_group, join, left_side, right_side, unpushed);
+    todo!("keep unpushed conjuncts above the pushed join")
 }

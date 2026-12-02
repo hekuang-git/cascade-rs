@@ -41,11 +41,8 @@ struct Preds {
     join: ExprId,
     left: ExprId,
     mixed: ExprId,
-    both: ExprId,
     both_left: ExprId,
     both_right: ExprId,
-    /// `left AND mixed`: one pushable conjunct plus one that must stay.
-    partial: ExprId,
 }
 
 fn preds(pool: &mut ExprPool) -> Preds {
@@ -69,17 +66,12 @@ fn preds(pool: &mut ExprPool) -> Preds {
     let t2_b2 = pool.intern(Expr::column(t2, "b"));
     let seven = pool.intern(Expr::literal(7));
     let both_right = pool.intern(Expr::eq(t2_b2, seven));
-    let both = pool.intern(Expr::and(both_left, both_right));
-    let partial = pool.intern(Expr::and(left, mixed));
-
     Preds {
         join,
         left,
         mixed,
-        both,
         both_left,
         both_right,
-        partial,
     }
 }
 
@@ -88,7 +80,7 @@ fn join_with(
     right: PlanNode<LogicOp>,
     predicate: ExprId,
 ) -> PlanNode<LogicOp> {
-    PlanNode::join(left, right, JoinType::Inner, predicate)
+    PlanNode::join(left, right, JoinType::Inner, vec![predicate])
 }
 
 fn scan(table: &str) -> PlanNode<LogicOp> {
@@ -99,8 +91,8 @@ fn join(left: PlanNode<LogicOp>, right: PlanNode<LogicOp>) -> PlanNode<LogicOp> 
     join_with(left, right, JOIN_PRED)
 }
 
-fn filter_over(child: PlanNode<LogicOp>, predicate: ExprId) -> PlanNode<LogicOp> {
-    PlanNode::filter(child, predicate)
+fn filter_over(child: PlanNode<LogicOp>, conjuncts: Vec<ExprId>) -> PlanNode<LogicOp> {
+    PlanNode::filter(child, conjuncts)
 }
 
 fn project_over(child: PlanNode<LogicOp>) -> PlanNode<LogicOp> {
@@ -151,7 +143,7 @@ fn join_commute_matches_only_join_members() {
 fn filter_pushdown_pushes_single_side_conjunct() {
     let mut pool = ExprPool::new();
     let p = preds(&mut pool);
-    let plan = filter_over(join_with(scan("t1"), scan("t2"), p.join), p.left);
+    let plan = filter_over(join_with(scan("t1"), scan("t2"), p.join), vec![p.left]);
     let mut memo = memo_with(pool);
     let filter_group = register(&plan, &mut memo).unwrap();
     let filter_member = memo.group(filter_group).members[0];
@@ -182,7 +174,7 @@ fn filter_pushdown_pushes_single_side_conjunct() {
     let wrapper_member = memo.group(wrapper).members[0];
     assert_eq!(
         memo.member(wrapper_member).operator,
-        Operator::logic(LogicOp::filter(p.left))
+        Operator::logic(LogicOp::filter(vec![p.left]))
     );
     assert_eq!(memo.member(wrapper_member).children, vec![left]);
 
@@ -198,10 +190,13 @@ fn filter_pushdown_pushes_single_side_conjunct() {
 
 #[test]
 #[ignore = "residual conjunct pushdown is not implemented yet"]
-fn filter_pushdown_pushes_partial_and_keeps_residual_above() {
+fn filter_pushdown_pushes_partial_and_keeps_unpushed_above() {
     let mut pool = ExprPool::new();
     let p = preds(&mut pool);
-    let plan = filter_over(join_with(scan("t1"), scan("t2"), p.join), p.partial);
+    let plan = filter_over(
+        join_with(scan("t1"), scan("t2"), p.join),
+        vec![p.left, p.mixed],
+    );
     let mut memo = memo_with(pool);
     let filter_group = register(&plan, &mut memo).unwrap();
     let filter_member = memo.group(filter_group).members[0];
@@ -215,15 +210,21 @@ fn filter_pushdown_pushes_partial_and_keeps_residual_above() {
 
     assert!(rule.apply(&mut memo, filter_member).unwrap());
 
-    // The pushed alternative is a FILTER carrying the residual conjunct,
+    // The pushed alternative is a FILTER carrying the unpushed conjunct,
     // sitting in the filter's group; the pushed join lives in its own
     // group below it.
     assert_eq!(memo.group(filter_group).members.len(), 2);
     let pushed = memo.group(filter_group).members[1];
-    let Operator::Logic(LogicOp::Filter(residual)) = &memo.member(pushed).operator else {
-        panic!("expected the residual filter as the alternative");
+    let Operator::Logic(LogicOp::Filter(unpushed)) = &memo.member(pushed).operator else {
+        panic!("expected the unpushed filter as the alternative");
     };
-    assert_eq!(residual.predicate, p.mixed);
+    assert_eq!(unpushed.conjuncts.len(), 1);
+    assert_eq!(
+        memo.render_expr(unpushed.conjuncts[0]),
+        memo.render_expr(p.mixed),
+        "the alternative must carry only the unpushed conjunct; memo:\n{}",
+        memo.dump()
+    );
 
     let pushed_join_group = memo.member(pushed).children[0];
     assert_eq!(memo.group(pushed_join_group).members.len(), 1);
@@ -236,7 +237,7 @@ fn filter_pushdown_pushes_partial_and_keeps_residual_above() {
     let wrapper_member = memo.group(wrapper).members[0];
     assert_eq!(
         memo.member(wrapper_member).operator,
-        Operator::logic(LogicOp::filter(p.left))
+        Operator::logic(LogicOp::filter(vec![p.left]))
     );
     assert_eq!(memo.member(wrapper_member).children, vec![left]);
 
@@ -250,7 +251,7 @@ fn filter_pushdown_pushes_partial_and_keeps_residual_above() {
 fn filter_pushdown_keeps_mixed_conjuncts_above() {
     let mut pool = ExprPool::new();
     let p = preds(&mut pool);
-    let plan = filter_over(join_with(scan("t1"), scan("t2"), p.join), p.mixed);
+    let plan = filter_over(join_with(scan("t1"), scan("t2"), p.join), vec![p.mixed]);
     let mut memo = memo_with(pool);
     let filter_group = register(&plan, &mut memo).unwrap();
     let filter_member = memo.group(filter_group).members[0];
@@ -265,7 +266,10 @@ fn filter_pushdown_keeps_mixed_conjuncts_above() {
 fn filter_pushdown_splits_conjuncts_to_both_sides() {
     let mut pool = ExprPool::new();
     let p = preds(&mut pool);
-    let plan = filter_over(join_with(scan("t1"), scan("t2"), p.join), p.both);
+    let plan = filter_over(
+        join_with(scan("t1"), scan("t2"), p.join),
+        vec![p.both_left, p.both_right],
+    );
     let mut memo = memo_with(pool);
     let filter_group = register(&plan, &mut memo).unwrap();
     let filter_member = memo.group(filter_group).members[0];
@@ -288,11 +292,11 @@ fn filter_pushdown_splits_conjuncts_to_both_sides() {
     let right_wrapper = memo.group(wrappers[1]).members[0];
     assert_eq!(
         memo.member(left_wrapper).operator,
-        Operator::logic(LogicOp::filter(p.both_left))
+        Operator::logic(LogicOp::filter(vec![p.both_left]))
     );
     assert_eq!(
         memo.member(right_wrapper).operator,
-        Operator::logic(LogicOp::filter(p.both_right))
+        Operator::logic(LogicOp::filter(vec![p.both_right]))
     );
 
     // idempotent
@@ -314,7 +318,7 @@ fn join_to_hash_join_adds_the_physical_twin() {
     let physical = memo.group(root).members[1];
     assert_eq!(
         memo.member(physical).operator,
-        Operator::physic(PhysicOp::hash_join(JoinType::Inner, JOIN_PRED))
+        Operator::physic(PhysicOp::hash_join(JoinType::Inner, vec![JOIN_PRED]))
     );
     assert_eq!(
         memo.member(physical).children,
@@ -328,7 +332,7 @@ fn join_to_hash_join_adds_the_physical_twin() {
 
 #[test]
 fn trivial_implementations_cover_scan_filter_project() {
-    let plan = project_over(filter_over(scan("t1"), ExprId::new(1)));
+    let plan = project_over(filter_over(scan("t1"), vec![ExprId::new(1)]));
     let mut memo = memo_for(&plan);
     let root = register(&plan, &mut memo).unwrap();
     let rule = TrivialImplementation;
@@ -370,7 +374,7 @@ fn trivial_implementations_cover_scan_filter_project() {
 fn insert_group_dedups_to_the_existing_wrapper() {
     let mut memo = new_memo();
     let inner = register(&scan("t1"), &mut memo).unwrap();
-    let op = LogicOp::filter(ExprId::new(1));
+    let op = LogicOp::filter(vec![ExprId::new(1)]);
 
     let (g1, ins1) = memo.insert_group(op.clone(), vec![inner]).unwrap();
     assert!(ins1.is_new());

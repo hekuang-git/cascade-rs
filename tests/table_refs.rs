@@ -119,7 +119,7 @@ fn memo_collects_group_tables() {
         PlanNode::scan(common::tid("t1")),
         PlanNode::scan(common::tid("t2")),
         JoinType::Inner,
-        pred,
+        vec![pred],
     );
     let ctx = PlanContext::new(common::catalog().clone(), pool);
     let mut memo = Memo::new(Arc::new(ctx));
@@ -152,7 +152,7 @@ fn pushdown_classification_is_a_subset_check() {
         PlanNode::scan(common::tid("t1")),
         PlanNode::scan(common::tid("t2")),
         JoinType::Inner,
-        join_pred,
+        vec![join_pred],
     );
     let ctx = PlanContext::new(common::catalog().clone(), pool);
     let mut memo = Memo::new(Arc::new(ctx));
