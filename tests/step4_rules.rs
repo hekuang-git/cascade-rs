@@ -189,7 +189,6 @@ fn filter_pushdown_pushes_single_side_conjunct() {
 }
 
 #[test]
-#[ignore = "residual conjunct pushdown is not implemented yet"]
 fn filter_pushdown_pushes_partial_and_keeps_unpushed_above() {
     let mut pool = ExprPool::new();
     let p = preds(&mut pool);

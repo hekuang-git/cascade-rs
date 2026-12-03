@@ -50,6 +50,12 @@ impl Rule for JoinCommute {
 }
 
 /// Push single-side filter conjuncts below a join.
+///
+/// Policy: every conjunct that can go to exactly one side is pushed.
+/// The rule does not enumerate alternatives that keep a pushable
+/// conjunct above the join; the original filter member already
+/// represents "push none". Partial subsets are left as a cost-model
+/// experiment.
 pub struct FilterPushdown;
 
 impl Rule for FilterPushdown {
@@ -117,6 +123,14 @@ impl Rule for FilterPushdown {
             let (left, right) = (children[0], children[1]);
             let (left_tables, right_tables) = (memo.tables_of(left), memo.tables_of(right));
 
+            // Classification only — this loop never creates groups or
+            // members. Each non-empty side subset becomes ONE FilterOp in
+            // push_filter_to_side, and the unpushed list becomes ONE
+            // FilterOp in keep_unpushed_above; never a filter chain.
+            //
+            // EXPERIMENT: all pushable conjuncts are pushed at once.
+            // Partial subsets (push some, keep the rest above) are not
+            // enumerated; the original member covers "push none".
             let mut push_left = Vec::new();
             let mut push_right = Vec::new();
             let mut unpushed = Vec::new();
@@ -129,7 +143,7 @@ impl Rule for FilterPushdown {
                 } else if used.is_subset(&right_tables) && !used.is_subset(&left_tables) {
                     push_right.push(conjunct);
                 } else {
-                    // used is in either side (should not in both side)
+                    // not pushable to exactly one side: keep it above
                     unpushed.push(conjunct);
                 }
             }
@@ -186,6 +200,11 @@ fn keep_unpushed_above(
     right_side: GroupId,
     unpushed: Vec<ExprId>,
 ) -> Result<bool, OptimizerError> {
-    let _ = (memo, filter_group, join, left_side, right_side, unpushed);
-    todo!("keep unpushed conjuncts above the pushed join")
+    let (join_group, join_insertion) = memo.insert_group(join, vec![left_side, right_side])?;
+    let member_insertion = memo.add_member(
+        filter_group,
+        Operator::logic(LogicOp::filter(unpushed)),
+        vec![join_group],
+    )?;
+    Ok(join_insertion.is_new() | member_insertion.is_new())
 }

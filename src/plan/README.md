@@ -96,6 +96,11 @@ Only inner joins are handled: for outer joins an ON predicate and a
 filter above the join are not equivalent. Conjuncts that reference both
 sides (or no relation) are `unpushed` and stay above.
 
+Push policy: every conjunct that can go to exactly one side is pushed.
+The rule does not generate alternatives that keep a pushable conjunct
+above the join — the original filter member covers the "push none" case,
+and partial subsets are left as a cost-model experiment.
+
 The rule never modifies `JoinOp.conjuncts`. Absorbing a WHERE predicate
 into ON would mean combining two conjunct lists — which is just
 concatenation now, but it changes the join's meaning for outer joins and
