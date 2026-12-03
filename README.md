@@ -67,12 +67,14 @@ keeps getting `Existing` back.
 ## Status
 
 Implemented: typed plan model and JSON boundary, memo with structural
-deduplication, expression interning and lowering, rule engine (`JoinCommute`,
-`JoinToHashJoin`, `TrivialImplementation`, `FilterPushdown`), traversal
-infrastructure.
+deduplication, expression interning and lowering, and the rule engine —
+`JoinCommute`, `JoinToHashJoin`, `TrivialImplementation`, and
+`FilterPushdown` including residual conjuncts. Predicates are stored as
+canonical CNF conjunct lists, and 60 tests cover the current surface.
 
-In progress: residual predicate pushdown, cost model and extractor, task
-scheduler and parallel exploration.
+Build plan: steps 1–4 (plan model, memo, register, rule engine) are
+complete. Next is the single-threaded optimizer driver, then the task
+scheduler and parallel exploration, and finally the extractor.
 
 ## Roadmap
 
