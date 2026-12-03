@@ -67,12 +67,13 @@ use crate::id::{ExprId, GroupId, MemberId, TableId};
 use crate::meta::Catalog;
 use crate::plan::{LogicOp, PhysicOp, PlanNode};
 use crate::pools::{TableRegistry, TableSet};
+use crate::property::Request;
 
 mod group;
 mod member;
 mod operator;
 
-pub use group::Group;
+pub use group::{Best, Group};
 pub use member::Member;
 pub use operator::Operator;
 
@@ -184,6 +185,23 @@ impl Memo {
     /// assertions in tests ("binding this plan must not grow the memo").
     pub fn group_count(&self) -> usize {
         self.groups.len()
+    }
+
+    /// The best physic member for `request`, if the cost pass has run.
+    pub fn best(&self, group: GroupId, request: Request) -> Option<Best> {
+        self.group(group).best.get(&request).copied()
+    }
+
+    /// Record `best` for `request` in `group`.
+    pub fn set_best(&mut self, group: GroupId, request: Request, best: Best) {
+        self.group_mut(group).best.insert(request, best);
+    }
+
+    /// Clear every group's best table, before a fresh cost pass.
+    pub fn clear_best(&mut self) {
+        for group in &mut self.groups {
+            group.best.clear();
+        }
     }
 
     /// Preorder traversal of the group graph reachable from `root`:
@@ -372,6 +390,7 @@ impl Memo {
         self.groups.push(Group {
             id: group_id,
             members: Vec::new(),
+            best: HashMap::new(),
         });
         self.add_member(group_id, plan.op.clone(), child_groups)?;
 
@@ -444,6 +463,7 @@ impl Memo {
         self.groups.push(Group {
             id: group_id,
             members: vec![member_id],
+            best: HashMap::new(),
         });
         self.dedup.insert(key, member_id);
         Ok((group_id, MemberInsertion::Inserted(member_id)))
