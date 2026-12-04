@@ -73,8 +73,10 @@ deduplication, expression interning and lowering, and the rule engine —
 canonical CNF conjunct lists, and 60 tests cover the current surface.
 
 Build plan: steps 1–4 (plan model, memo, register, rule engine) are
-complete. Next is the single-threaded optimizer driver, then the task
-scheduler and parallel exploration, and finally the extractor.
+complete. Step 5 is in progress: the driver's exploration and
+implementation passes are in place; per-request cost derivation is next.
+After that come the task scheduler and parallel exploration, and finally
+the extractor.
 
 ## Roadmap
 

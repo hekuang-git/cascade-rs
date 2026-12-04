@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
-use crate::cost::Cost;
+use crate::cascade::Cost;
+use crate::cascade::Request;
 use crate::id::{GroupId, MemberId};
-use crate::property::Request;
 
 /// The cheapest physic member for one property request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

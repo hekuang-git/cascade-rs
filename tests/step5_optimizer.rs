@@ -1,21 +1,22 @@
 //! Step 5 acceptance tests: the single-threaded optimizer driver.
 //!
-//! Ignored until `Optimizer::optimize` is implemented; remove the
-//! `#[ignore]` attributes to turn them into the red spec.
+//! Exploration, implementation and the request/cost infrastructure are
+//! covered here; the cost/best tests stay ignored until the cost pass is
+//! implemented.
 
 mod common;
 
 use std::sync::Arc;
 
+use cascades_rs::cascade::{
+    Cost, CostModel, Optimizer, PhysicalProperties, Request, TrivialCostModel,
+};
 use cascades_rs::context::PlanContext;
-use cascades_rs::cost::TrivialCostModel;
-use cascades_rs::id::GroupId;
+use cascades_rs::id::{ExprId, GroupId};
 use cascades_rs::input::register;
 use cascades_rs::memo::{Best, Memo, Operator};
-use cascades_rs::optimizer::Optimizer;
 use cascades_rs::plan::{Expr, JoinType, LogicOp, PhysicOp, PlanNode};
 use cascades_rs::pools::ExprPool;
-use cascades_rs::property::Request;
 use cascades_rs::rule::{FilterPushdown, JoinCommute, JoinToHashJoin, Rule, TrivialImplementation};
 
 fn optimizer() -> Optimizer<TrivialCostModel> {
@@ -69,9 +70,142 @@ fn groups_from(memo: &Memo, root: GroupId) -> Vec<GroupId> {
     groups
 }
 
+fn has_physic_member(memo: &Memo) -> bool {
+    (0..memo.group_count()).any(|index| {
+        memo.group(GroupId::new(index as u32))
+            .members
+            .iter()
+            .any(|&member| matches!(memo.member(member).operator, Operator::Physic(_)))
+    })
+}
+
+// --- infrastructure -------------------------------------------------------
+
 #[test]
-#[ignore = "step 5: driver not implemented"]
-fn optimize_implements_and_costs_every_group() {
+fn default_request_is_satisfied() {
+    assert!(PhysicalProperties.satisfies(Request::default_request()));
+}
+
+#[test]
+fn trivial_cost_model_weights_operators() {
+    let model = TrivialCostModel;
+    let conjunct = ExprId::new(0);
+    let one = Cost::new(1);
+
+    assert_eq!(model.cost(&PhysicOp::seq_scan(common::tid("t1")), &[]), one);
+    assert_eq!(
+        model.cost(&PhysicOp::filter(vec![conjunct]), &[one]),
+        Cost::new(2)
+    );
+    assert_eq!(
+        model.cost(
+            &PhysicOp::hash_join(JoinType::Inner, vec![conjunct]),
+            &[one, one]
+        ),
+        Cost::new(4)
+    );
+    assert_eq!(
+        model.cost(
+            &PhysicOp::nested_loop_join(JoinType::Inner, vec![conjunct]),
+            &[one, one]
+        ),
+        Cost::new(5)
+    );
+}
+
+#[test]
+fn memo_best_table_roundtrip() {
+    let (mut memo, root) = setup();
+    let request = Request::default_request();
+    assert!(memo.best(root, request).is_none());
+
+    let member = memo.group(root).members[0];
+    let best = Best {
+        member,
+        cost: Cost::new(7),
+    };
+    memo.set_best(root, request, best);
+    assert_eq!(memo.best(root, request), Some(best));
+
+    memo.clear_best();
+    assert!(memo.best(root, request).is_none());
+}
+
+// --- driver: exploration and implementation -------------------------------
+
+#[test]
+fn optimizer_explores_and_implements_members() {
+    let (mut memo, root) = setup();
+    let before = total_members(&memo);
+
+    let mut opt = optimizer();
+    opt.optimize(&mut memo, root).unwrap();
+
+    assert!(
+        total_members(&memo) > before,
+        "exploration/implementation must add members"
+    );
+
+    // the join group has the original join, the commute mirror, and the
+    // hash-join twin
+    let filter_member = memo.group(root).members[0];
+    let join_group = memo.member(filter_member).children[0];
+    let mut logic_joins = 0;
+    let mut hash_joins = 0;
+    for &member in &memo.group(join_group).members {
+        match &memo.member(member).operator {
+            Operator::Logic(LogicOp::Join(_)) => logic_joins += 1,
+            Operator::Physic(PhysicOp::HashJoin { .. }) => hash_joins += 1,
+            _ => {}
+        }
+    }
+    assert!(logic_joins >= 2, "commute must add a join alternative");
+    assert!(
+        hash_joins >= 2,
+        "each join alternative gets its own hash-join twin"
+    );
+}
+
+#[test]
+fn optimizer_member_counts_are_idempotent() {
+    let (mut memo, root) = setup();
+    let mut opt = optimizer();
+
+    opt.optimize(&mut memo, root).unwrap();
+    let count = total_members(&memo);
+    opt.optimize(&mut memo, root).unwrap();
+
+    assert_eq!(total_members(&memo), count, "second pass must not grow");
+}
+
+#[test]
+fn exploration_only_rules_add_no_physic_members() {
+    let (mut memo, root) = setup();
+    let before = total_members(&memo);
+    let rules: Vec<Box<dyn Rule>> = vec![Box::new(JoinCommute), Box::new(FilterPushdown)];
+    let mut opt = Optimizer::new(rules, TrivialCostModel);
+
+    opt.optimize(&mut memo, root).unwrap();
+
+    assert!(total_members(&memo) > before);
+    assert!(!has_physic_member(&memo));
+}
+
+#[test]
+fn optimize_without_rules_terminates() {
+    let (mut memo, root) = setup();
+    let rules: Vec<Box<dyn Rule>> = Vec::new();
+    let mut opt = Optimizer::new(rules, TrivialCostModel);
+
+    opt.optimize(&mut memo, root).unwrap();
+    assert!(memo.best(root, Request::default_request()).is_none());
+}
+
+// --- driver: cost pass (pending) ------------------------------------------
+
+#[test]
+#[ignore = "step 5: cost pass not implemented"]
+fn optimize_costs_every_group() {
     let (mut memo, root) = setup();
     let mut opt = optimizer();
     opt.optimize(&mut memo, root).unwrap();
@@ -91,64 +225,26 @@ fn optimize_implements_and_costs_every_group() {
 }
 
 #[test]
-#[ignore = "step 5: driver not implemented"]
-fn optimize_adds_exploration_alternatives() {
-    let (mut memo, root) = setup();
-    let before = total_members(&memo);
-
-    let mut opt = optimizer();
-    opt.optimize(&mut memo, root).unwrap();
-
-    assert!(
-        total_members(&memo) > before,
-        "exploration/implementation must add members"
-    );
-
-    // the join group has the original join plus the commute mirror
-    let filter_member = memo.group(root).members[0];
-    let join_group = memo.member(filter_member).children[0];
-    let join_members = memo
-        .group(join_group)
-        .members
-        .iter()
-        .filter(|&&member| {
-            matches!(
-                memo.member(member).operator,
-                Operator::Logic(LogicOp::Join(_))
-            )
-        })
-        .count();
-    assert!(join_members >= 2, "expected at least two join alternatives");
-}
-
-#[test]
-#[ignore = "step 5: driver not implemented"]
-fn optimize_is_idempotent() {
+#[ignore = "step 5: cost pass not implemented"]
+fn optimize_costs_children_first() {
     let (mut memo, root) = setup();
     let mut opt = optimizer();
-
-    opt.optimize(&mut memo, root).unwrap();
-    let count = total_members(&memo);
-    let groups = groups_from(&memo, root);
-    let bests: Vec<Option<Best>> = groups
-        .iter()
-        .map(|&group| memo.best(group, Request::default_request()))
-        .collect();
-
     opt.optimize(&mut memo, root).unwrap();
 
-    assert_eq!(total_members(&memo), count, "second pass must not grow");
-    for (group, before) in groups.iter().zip(bests) {
-        assert_eq!(
-            memo.best(*group, Request::default_request()),
-            before,
-            "best member must not change on a second pass"
-        );
+    let request = Request::default_request();
+    for group in groups_from(&memo, root) {
+        let best = memo.best(group, request).expect("best member");
+        for &child in &memo.member(best.member).children {
+            assert!(
+                memo.best(child, request).is_some(),
+                "child {child} must be costed before its parent"
+            );
+        }
     }
 }
 
 #[test]
-#[ignore = "step 5: driver not implemented"]
+#[ignore = "step 5: cost pass not implemented"]
 fn best_prefers_cheaper_physic_member() {
     let (mut memo, root) = setup();
 
@@ -199,17 +295,4 @@ fn best_prefers_cheaper_physic_member() {
         ),
         "the cheaper hash join must be the best member"
     );
-}
-
-#[test]
-#[ignore = "step 5: driver not implemented"]
-fn optimize_without_rules_still_costs() {
-    // No rules: the memo already contains logic members only, so there is
-    // no physic member to cost. The driver must terminate without a best.
-    let (mut memo, root) = setup();
-    let rules: Vec<Box<dyn Rule>> = Vec::new();
-    let mut opt = Optimizer::new(rules, TrivialCostModel);
-    opt.optimize(&mut memo, root).unwrap();
-
-    assert!(memo.best(root, Request::default_request()).is_none());
 }

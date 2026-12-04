@@ -61,13 +61,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::cascade::Request;
 use crate::context::PlanContext;
 use crate::error::OptimizerError;
 use crate::id::{ExprId, GroupId, MemberId, TableId};
 use crate::meta::Catalog;
 use crate::plan::{LogicOp, PhysicOp, PlanNode};
 use crate::pools::{TableRegistry, TableSet};
-use crate::property::Request;
 
 mod group;
 mod member;

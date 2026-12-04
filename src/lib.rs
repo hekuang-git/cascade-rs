@@ -11,15 +11,13 @@
 //! Build order (see README): plan types -> memo -> register -> rules ->
 //! optimizer -> scheduler -> workers -> extractor.
 
+pub mod cascade;
 pub mod context;
-pub mod cost;
 pub mod error;
 pub mod id;
 pub mod input;
 pub mod memo;
 pub mod meta;
-pub mod optimizer;
 pub mod plan;
 pub mod pools;
-pub mod property;
 pub mod rule;
