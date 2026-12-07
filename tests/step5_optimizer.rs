@@ -296,3 +296,29 @@ fn best_prefers_cheaper_physic_member() {
         "the cheaper hash join must be the best member"
     );
 }
+
+#[test]
+fn child_requests_follow_operator_arity() {
+    let request = Request::default_request();
+    let conjunct = ExprId::new(0);
+
+    assert!(
+        PhysicOp::seq_scan(common::tid("t1"))
+            .child_requests(request)
+            .is_empty()
+    );
+
+    for op in [
+        PhysicOp::filter(vec![conjunct]),
+        PhysicOp::project(vec![conjunct]),
+    ] {
+        assert_eq!(op.child_requests(request), vec![request]);
+    }
+
+    for op in [
+        PhysicOp::hash_join(JoinType::Inner, vec![conjunct]),
+        PhysicOp::nested_loop_join(JoinType::Inner, vec![conjunct]),
+    ] {
+        assert_eq!(op.child_requests(request), vec![request, request]);
+    }
+}

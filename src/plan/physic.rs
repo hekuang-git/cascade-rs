@@ -72,4 +72,12 @@ impl PhysicOp {
     pub fn project(outputs: Vec<ExprId>) -> Self {
         Self::Project { outputs }
     }
+
+    pub fn expected_child_count(&self) -> usize {
+        match self {
+            PhysicOp::SeqScan { .. } => 0,
+            PhysicOp::Filter { .. } | PhysicOp::Project { .. } => 1,
+            PhysicOp::HashJoin { .. } | PhysicOp::NestedLoopJoin { .. } => 2,
+        }
+    }
 }
