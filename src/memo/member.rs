@@ -1,7 +1,7 @@
 //! One member of a memo group.
 
-use super::Operator;
 use crate::id::{GroupId, MemberId};
+use crate::plan::Operator;
 
 /// One member of a group: an operator payload plus the child groups it
 /// consumes, left to right.

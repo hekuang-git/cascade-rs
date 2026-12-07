@@ -4,7 +4,8 @@
 //!
 //! - [`Group`] — one equivalence class: expressions that are logically
 //!   interchangeable.
-//! - [`Member`] — one member of a group: an operator payload plus child
+//! - [`Member`] — one member of a group: an
+//!   [`Operator`](crate::plan::Operator) payload plus child
 //!   *groups* (not child expressions — that indirection is what makes
 //!   the memo compact, and what lets one rewrite benefit every context
 //!   above it). Named after db3's `Group::Member`; the Cascades
@@ -66,16 +67,14 @@ use crate::context::PlanContext;
 use crate::error::OptimizerError;
 use crate::id::{ExprId, GroupId, MemberId, TableId};
 use crate::meta::Catalog;
-use crate::plan::{LogicOp, PhysicOp, PlanNode};
+use crate::plan::{LogicOp, Operator, PlanNode};
 use crate::pools::{TableRegistry, TableSet};
 
 mod group;
 mod member;
-mod operator;
 
 pub use group::{Best, Group};
 pub use member::Member;
-pub use operator::Operator;
 
 /// Canonical fingerprint of an operator: its JSON form with a
 /// deterministic key order.
@@ -253,98 +252,6 @@ impl Memo {
     /// The expression behind `id`.
     pub fn expr(&self, id: ExprId) -> &crate::plan::Expr {
         self.ctx.expr(id)
-    }
-
-    /// Render an expression with relation names, for debugging.
-    pub fn render_expr(&self, id: ExprId) -> String {
-        self.exprs().render(id, self.tables())
-    }
-
-    /// A human-readable dump of every group and member, with predicates
-    /// resolved through the pool. Useful in assertion messages.
-    pub fn dump(&self) -> String {
-        let mut out = String::new();
-        for (index, group) in self.groups.iter().enumerate() {
-            out.push_str(&format!("G{index}:\n"));
-            for &member_id in &group.members {
-                let member = self.member(member_id);
-                let children: Vec<String> =
-                    member.children.iter().map(ToString::to_string).collect();
-                out.push_str(&format!(
-                    "  M{}: {}  children=[{}]\n",
-                    member_id.raw(),
-                    self.describe_operator(&member.operator),
-                    children.join(", ")
-                ));
-            }
-        }
-        out
-    }
-
-    fn render_conjuncts(&self, conjuncts: &[ExprId]) -> String {
-        if conjuncts.is_empty() {
-            return "true".to_string();
-        }
-        conjuncts
-            .iter()
-            .map(|&id| self.render_expr(id))
-            .collect::<Vec<_>>()
-            .join(" AND ")
-    }
-
-    fn describe_operator(&self, operator: &Operator) -> String {
-        match operator {
-            Operator::Logic(LogicOp::Scan(scan)) => {
-                format!("scan({})", self.tables().name(scan.table).unwrap_or("?"))
-            }
-            Operator::Logic(LogicOp::Filter(filter)) => {
-                format!("filter({})", self.render_conjuncts(&filter.conjuncts))
-            }
-            Operator::Logic(LogicOp::Project(project)) => format!(
-                "project[{}]",
-                project
-                    .outputs
-                    .iter()
-                    .map(|&id| self.render_expr(id))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            Operator::Logic(LogicOp::Join(join)) => format!(
-                "join({:?}, {})",
-                join.join_type,
-                self.render_conjuncts(&join.conjuncts)
-            ),
-            Operator::Physic(PhysicOp::SeqScan { table }) => {
-                format!("seq_scan({})", self.tables().name(*table).unwrap_or("?"))
-            }
-            Operator::Physic(PhysicOp::Filter { conjuncts }) => {
-                format!("physic_filter({})", self.render_conjuncts(conjuncts))
-            }
-            Operator::Physic(PhysicOp::HashJoin {
-                join_type,
-                conjuncts,
-            }) => format!(
-                "hash_join({:?}, {})",
-                join_type,
-                self.render_conjuncts(conjuncts)
-            ),
-            Operator::Physic(PhysicOp::NestedLoopJoin {
-                join_type,
-                conjuncts,
-            }) => format!(
-                "nested_loop_join({:?}, {})",
-                join_type,
-                self.render_conjuncts(conjuncts)
-            ),
-            Operator::Physic(PhysicOp::Project { outputs }) => format!(
-                "physic_project[{}]",
-                outputs
-                    .iter()
-                    .map(|&id| self.render_expr(id))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        }
     }
 
     /// The set of tables the logical members under `group` can produce:

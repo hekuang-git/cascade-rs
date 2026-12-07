@@ -1,13 +1,14 @@
-//! The payload a memo member stores.
+//! The unified operator payload.
 //!
-//! Logical and physic operators share one enum so a member slot can hold
-//! either: exploration rules add logic alternatives, implementation
-//! rules add physic twins, and both live in the same equivalence group.
-//! This is a memo-layer type — the JSON boundary never sees it.
+//! A memo member stores either a logical or a physic operator; this enum
+//! is the shared vocabulary for that slot. It lives in the plan layer
+//! because it is just the sum of [`LogicOp`] and [`PhysicOp`] — the memo
+//! stores it, rules rewrite it, and extraction reads it, so it is not a
+//! memo-private type. The JSON boundary never sees it.
 
 use serde::Serialize;
 
-use crate::plan::{LogicOp, PhysicOp};
+use super::{LogicOp, PhysicOp};
 
 /// Unified operator enum: what actually lives in a group expression.
 ///

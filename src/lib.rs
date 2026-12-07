@@ -20,4 +20,5 @@ pub mod memo;
 pub mod meta;
 pub mod plan;
 pub mod pools;
+pub mod render;
 pub mod rule;

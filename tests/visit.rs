@@ -14,10 +14,10 @@ use std::sync::Arc;
 use cascades_rs::context::PlanContext;
 use cascades_rs::id::{ExprId, GroupId};
 use cascades_rs::input::register;
-use cascades_rs::memo::{Memo, Operator};
+use cascades_rs::memo::Memo;
 use cascades_rs::plan::{
     Expr, JoinType, JsonExpr, JsonFilterOp, JsonJoinOp, JsonLogicOp, JsonScanOp, LiteralExpr,
-    LogicOp, PlanNode,
+    LogicOp, Operator, PlanNode,
 };
 use cascades_rs::pools::ExprPool;
 

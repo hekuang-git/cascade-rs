@@ -8,9 +8,13 @@ lists, and the fact that the expression pool is frozen after lowering.
 ## Layers
 
 - `json.rs` — the serde boundary: inline expression trees and relation
-- keys as strings (`JsonLogicOp`, `JsonPhysicOp`, `JsonExpr`).
+  keys as strings (`JsonLogicOp`, `JsonPhysicOp`, `JsonExpr`).
 - `expr.rs`, `logic.rs`, `physic.rs` — the bound representation the memo
   stores: expressions and relations are dense ids (`ExprId`, `TableId`).
+- `operator.rs` — `Operator`, the sum of a logical and a physic
+  operator; the payload a memo member stores. It is shared by the memo,
+  the rules and extraction, so it lives in the plan layer rather than in
+  `memo`.
 
 `input::lower` is the only conversion point between them.
 

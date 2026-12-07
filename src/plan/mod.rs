@@ -8,6 +8,9 @@
 //! - **Bound form** ([`LogicOp`], [`PhysicOp`]): the
 //!   payloads the memo stores. Expressions are [`ExprId`]s into the
 //!   query's pool; children are `GroupId`s owned by a memo member.
+//!   [`Operator`] is the sum of the two, used as the member payload so
+//!   memo, rules and extraction share one type without the memo owning
+//!   its definition.
 //! - The generic [`PlanNode`] carries either, so `PlanNode<JsonLogicOp>`
 //!   is the input boundary and `PlanNode<PhysicOp>` the output one.
 //!
@@ -22,6 +25,7 @@
 mod expr;
 mod json;
 mod logic;
+mod operator;
 mod physic;
 
 pub use expr::{BinaryExpr, BinaryKind, ColumnExpr, Expr, LiteralExpr};
@@ -30,6 +34,7 @@ pub use json::{
     JsonProjectOp, JsonScanOp,
 };
 pub use logic::{FilterOp, JoinOp, JoinType, LogicOp, ProjectOp, ScanOp};
+pub use operator::Operator;
 pub use physic::PhysicOp;
 
 use serde::{Deserialize, Serialize};

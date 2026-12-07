@@ -12,9 +12,9 @@ use cascades_rs::context::PlanContext;
 use cascades_rs::id::ExprId;
 use cascades_rs::input::register;
 use cascades_rs::memo::Memo;
-use cascades_rs::memo::Operator;
-use cascades_rs::plan::{Expr, JoinType, LogicOp, PhysicOp, PlanNode};
+use cascades_rs::plan::{Expr, JoinType, LogicOp, Operator, PhysicOp, PlanNode};
 use cascades_rs::pools::ExprPool;
+use cascades_rs::render;
 use cascades_rs::rule::{FilterPushdown, JoinCommute, JoinToHashJoin, Rule, TrivialImplementation};
 
 /// Predicate id used by joins in these tests.
@@ -219,10 +219,10 @@ fn filter_pushdown_pushes_partial_and_keeps_unpushed_above() {
     };
     assert_eq!(unpushed.conjuncts.len(), 1);
     assert_eq!(
-        memo.render_expr(unpushed.conjuncts[0]),
-        memo.render_expr(p.mixed),
+        render::expr(&memo, unpushed.conjuncts[0]),
+        render::expr(&memo, p.mixed),
         "the alternative must carry only the unpushed conjunct; memo:\n{}",
-        memo.dump()
+        render::dump(&memo)
     );
 
     let pushed_join_group = memo.member(pushed).children[0];
