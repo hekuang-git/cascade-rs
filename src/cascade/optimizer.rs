@@ -60,10 +60,15 @@ impl<M: CostModel> Optimizer<M> {
     }
 
     /// Run the reference pipeline on `root`.
+    ///
+    /// Completed `(group, request)` entries are reused: a fresh memo
+    /// starts with an empty best table, and a caller that mutates the
+    /// memo between passes invalidates the affected results first
+    /// ([`Memo::clear_best`]). The driver does not wipe the whole table
+    /// itself.
     pub fn optimize(&mut self, memo: &mut Memo, root: GroupId) -> Result<(), OptimizerError> {
         self.explore(memo)?;
         self.implement(memo)?;
-        memo.clear_best();
 
         let mut states = HashMap::new();
         self.optimize_group(memo, root, Request::default_request(), &mut states)?;
