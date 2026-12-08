@@ -50,4 +50,12 @@ impl Operator {
     pub fn physic(op: PhysicOp) -> Self {
         Self::Physic(op)
     }
+
+    pub fn is_logic(&self) -> bool {
+        matches!(self, Operator::Logic(_))
+    }
+
+    pub fn is_physic(&self) -> bool {
+        matches!(self, Operator::Physic(_))
+    }
 }

@@ -201,10 +201,9 @@ fn optimize_without_rules_terminates() {
     assert!(memo.best(root, Request::default_request()).is_none());
 }
 
-// --- driver: cost pass (pending) ------------------------------------------
+// --- driver: cost pass ----------------------------------------------------
 
 #[test]
-#[ignore = "step 5: cost pass not implemented"]
 fn optimize_costs_every_group() {
     let (mut memo, root) = setup();
     let mut opt = optimizer();
@@ -225,7 +224,6 @@ fn optimize_costs_every_group() {
 }
 
 #[test]
-#[ignore = "step 5: cost pass not implemented"]
 fn optimize_costs_children_first() {
     let (mut memo, root) = setup();
     let mut opt = optimizer();
@@ -244,7 +242,6 @@ fn optimize_costs_children_first() {
 }
 
 #[test]
-#[ignore = "step 5: cost pass not implemented"]
 fn best_prefers_cheaper_physic_member() {
     let (mut memo, root) = setup();
 
