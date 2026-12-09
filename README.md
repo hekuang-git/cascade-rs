@@ -70,13 +70,13 @@ Implemented: typed plan model and JSON boundary, memo with structural
 deduplication, expression interning and lowering, and the rule engine —
 `JoinCommute`, `JoinToHashJoin`, `TrivialImplementation`, and
 `FilterPushdown` including residual conjuncts. Predicates are stored as
-canonical CNF conjunct lists, and 60 tests cover the current surface.
+canonical CNF conjunct lists, and 80 tests cover the current surface.
 
-Build plan: steps 1–4 (plan model, memo, register, rule engine) are
-complete. Step 5 is in progress: the driver's exploration and
-implementation passes are in place; per-request cost derivation is next.
-After that come the task scheduler and parallel exploration, and finally
-the extractor.
+Build plan: steps 1–5 (plan model, memo, register, rule engine, optimizer)
+are complete. Step 6 is in progress: groups are explored and implemented
+on demand, and the cost walk tracks per-request candidates with admissible
+lower bounds. The task queue and parallel workers come next; the extractor
+closes the JSON output path.
 
 ## Roadmap
 

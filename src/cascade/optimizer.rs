@@ -6,57 +6,61 @@
 //!    fixpoint, exploring child groups first when a rule inspects them;
 //! 2. **implement** the group — apply [`RuleKind::Implementation`] rules
 //!    once per logic member;
-//! 3. **cost** — resolve `(group, request)` on demand: a physic member
-//!    maps its parent request to the requests its children must satisfy,
-//!    the children are costed first, and the member is compared against
-//!    its siblings. The cheapest member per request goes into the group's
-//!    best table.
+//! 3. **cost** — resolve `(group, request)` on demand: each physic member
+//!    becomes a candidate, its child requests are resolved first, and its
+//!    exact cost is compared against its siblings.
 //!
 //! Exploration and implementation are per group, not global passes; a
 //! group is brought to `Implemented` only when the request walk reaches
 //! it. The cost walk is ordinary recursion, not a topology sort: the call
-//! stack is the dependency graph. Step 6/7 will make the same recursion
-//! explicit as tasks keyed by `(group, request)`.
+//! stack is the dependency graph. [`Scheduler`] holds the explicit
+//! request/candidate state; Step 7 can lift the recursion into tasks over
+//! the same state.
 //!
-//! Real properties, enforcers and pruning are later steps.
+//! Real properties, enforcers and eager pruning are later steps.
 //!
 //! [`RuleKind::Exploration`]: crate::rule::RuleKind::Exploration
 //! [`RuleKind::Implementation`]: crate::rule::RuleKind::Implementation
 
-use std::collections::HashMap;
-
 use super::cost::{Cost, CostModel};
 use super::property::Request;
+use super::scheduler::{Candidate, CandidateStatus, NodePhase, RequestNode, Scheduler};
 use crate::error::OptimizerError;
 use crate::id::GroupId;
 use crate::memo::{Best, GroupPhase, Memo};
 use crate::plan::Operator;
 use crate::rule::{Rule, RuleKind};
 
-/// Local state of one `(group, request)` during the cost pass.
-///
-/// A successful request is not stored here: it is memoized in
-/// [`Memo::best`]. This map only tracks the two transient states
-/// recursion needs to terminate.
+/// Result of resolving one `(group, request)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RequestState {
-    /// The request is on the current recursion stack.
-    Computing,
-    /// No physic member can satisfy the request.
+enum NodeOutcome {
+    /// A concrete plan exists at this cost.
+    Best { cost: Cost, lower_bound: Cost },
+    /// No candidate can produce a plan.
     Failed,
+    /// A plan may exist, but it cannot beat the incumbent.
+    Pruned,
 }
-
-type RequestKey = (GroupId, Request);
 
 /// Drives exploration, implementation and cost selection.
 pub struct Optimizer<M: CostModel> {
     rules: Vec<Box<dyn Rule>>,
     cost_model: M,
+    scheduler: Option<Scheduler>,
 }
 
 impl<M: CostModel> Optimizer<M> {
     pub fn new(rules: Vec<Box<dyn Rule>>, cost_model: M) -> Self {
-        Self { rules, cost_model }
+        Self {
+            rules,
+            cost_model,
+            scheduler: None,
+        }
+    }
+
+    /// Search state from the last `optimize` call, for diagnostics.
+    pub fn scheduler(&self) -> Option<&Scheduler> {
+        self.scheduler.as_ref()
     }
 
     /// Run the reference pipeline on `root`.
@@ -67,8 +71,11 @@ impl<M: CostModel> Optimizer<M> {
     /// ([`Memo::clear_best`]). The driver does not wipe the whole table
     /// itself.
     pub fn optimize(&mut self, memo: &mut Memo, root: GroupId) -> Result<(), OptimizerError> {
-        let mut states = HashMap::new();
-        self.optimize_group(memo, root, Request::default_request(), &mut states)?;
+        let request = Request::default_request();
+        let mut scheduler = Scheduler::new((root, request));
+        let result = self.optimize_node(memo, &mut scheduler, root, request);
+        self.scheduler = Some(scheduler);
+        result?;
         Ok(())
     }
 
@@ -172,85 +179,237 @@ impl<M: CostModel> Optimizer<M> {
         Ok(())
     }
 
-    /// Resolve one `(group, request)`, returning the cheapest cost found.
+    /// Enumerate the physic members that can satisfy `request`.
     ///
-    /// `None` means the request has no feasible physic plan. The result is
-    /// memoized in the group's best table, so later requests for the same
-    /// key reuse it instead of walking the subtree again.
-    fn optimize_group(
-        &mut self,
-        memo: &mut Memo,
-        group: GroupId,
-        request: Request,
-        states: &mut HashMap<RequestKey, RequestState>,
-    ) -> Result<Option<Cost>, OptimizerError> {
-        let key = (group, request);
-
-        if let Some(best) = memo.best(group, request) {
-            return Ok(Some(best.cost));
-        }
-        match states.get(&key) {
-            Some(RequestState::Failed) => return Ok(None),
-            Some(RequestState::Computing) => {
-                return Err(OptimizerError::Memo(format!(
-                    "request cycle at {group} for {request:?}"
-                )));
-            }
-            None => {}
-        }
-        states.insert(key, RequestState::Computing);
-
-        self.ensure_group_ready(memo, group)?;
-
-        let mut best: Option<Best> = None;
+    /// `cost(op, 0...)` is admissible while every child is unresolved,
+    /// provided the cost model is non-decreasing in child cost. Enforcers
+    /// will become candidates here once real properties exist.
+    fn build_candidates(&self, memo: &Memo, group: GroupId, request: Request) -> Vec<Candidate> {
+        let mut candidates = Vec::new();
         for member in memo.group(group).members.clone() {
-            let Operator::Physic(op) = memo.member(member).operator.clone() else {
+            let Operator::Physic(operator) = memo.member(member).operator.clone() else {
                 continue;
             };
-            if !op.properties().satisfies(request) {
+            if !operator.properties().satisfies(request) {
                 continue;
             }
 
-            let children = memo.member(member).children.clone();
-            let child_requests = op.child_requests(request);
+            let child_requests = operator.child_requests(request);
             debug_assert_eq!(
-                children.len(),
+                memo.member(member).children.len(),
                 child_requests.len(),
                 "operator/child request arity mismatch"
             );
+            let unresolved = vec![Cost::ZERO; child_requests.len()];
+            let lower_bound = self.cost_model.cost(&operator, &unresolved);
+            candidates.push(Candidate::new(member, child_requests, lower_bound));
+        }
+        candidates
+    }
 
-            let mut child_costs = Vec::with_capacity(children.len());
-            let mut feasible = true;
-            for (child, child_request) in children.into_iter().zip(child_requests) {
-                match self.optimize_group(memo, child, child_request, states)? {
-                    Some(cost) => child_costs.push(cost),
-                    None => {
-                        feasible = false;
+    /// Resolve one `(group, request)`.
+    ///
+    /// The node's candidates are ordered by lower bound, so the first
+    /// exact cost becomes a useful local best early. A candidate is
+    /// pruned by lower bound; its exact cost is only computed when every
+    /// child is final.
+    fn optimize_node(
+        &mut self,
+        memo: &mut Memo,
+        scheduler: &mut Scheduler,
+        group: GroupId,
+        request: Request,
+    ) -> Result<NodeOutcome, OptimizerError> {
+        let key = (group, request);
+
+        if let Some(node) = scheduler.node(key) {
+            return Ok(match node.phase {
+                NodePhase::Final => NodeOutcome::Best {
+                    cost: node.best_cost().expect("final node has a best"),
+                    lower_bound: node.lower_bound.unwrap_or(Cost::ZERO),
+                },
+                NodePhase::Failed => NodeOutcome::Failed,
+                NodePhase::Pruned => NodeOutcome::Pruned,
+                NodePhase::WaitingGroup | NodePhase::Open => {
+                    return Err(OptimizerError::Memo(format!(
+                        "request {group} {request:?} is already in progress"
+                    )));
+                }
+            });
+        }
+
+        if let Some(best) = memo.best(group, request) {
+            return Ok(NodeOutcome::Best {
+                cost: best.cost,
+                // A best carried over from an earlier pass is a concrete
+                // plan, not a fresh lower bound for this pass.
+                lower_bound: Cost::ZERO,
+            });
+        }
+
+        if !scheduler.begin(key) {
+            return Err(OptimizerError::Memo(format!(
+                "request cycle at {group} for {request:?}"
+            )));
+        }
+
+        self.ensure_group_ready(memo, group)?;
+
+        let mut node = RequestNode::new(key);
+        node.candidates = self.build_candidates(memo, group, request);
+        node.pending = node.candidates.len();
+
+        if node.candidates.is_empty() {
+            node.phase = NodePhase::Failed;
+            scheduler.end(key);
+            scheduler.insert_node(node);
+            return Ok(NodeOutcome::Failed);
+        }
+
+        // Cheap lower bounds first: the first exact cost becomes the local
+        // best as early as possible.
+        node.candidates
+            .sort_by_key(|candidate| (candidate.lower_bound, candidate.member));
+        node.recompute_lower_bound();
+
+        if let (Some(lower_bound), Some(incumbent)) = (node.lower_bound, scheduler.incumbent())
+            && lower_bound >= incumbent
+        {
+            node.phase = NodePhase::Pruned;
+            scheduler.end(key);
+            scheduler.insert_node(node);
+            return Ok(NodeOutcome::Pruned);
+        }
+
+        let mut best_cost: Option<Cost> = None;
+        for index in 0..node.candidates.len() {
+            let candidate_lower_bound = node.candidates[index].lower_bound;
+            if best_cost.is_some_and(|best| candidate_lower_bound >= best) {
+                node.candidates[index].status = CandidateStatus::PrunedByBest;
+                node.pending -= 1;
+                continue;
+            }
+            if scheduler
+                .incumbent()
+                .is_some_and(|incumbent| candidate_lower_bound >= incumbent)
+            {
+                node.candidates[index].status = CandidateStatus::PrunedByBound;
+                node.bound_pruned = true;
+                node.pending -= 1;
+                continue;
+            }
+
+            let member = node.candidates[index].member;
+            let child_requests = node.candidates[index].child_requests.clone();
+            let child_groups = memo.member(member).children.clone();
+            let Operator::Physic(operator) = memo.member(member).operator.clone() else {
+                unreachable!("candidate must reference a physic member");
+            };
+
+            let mut candidate = node.candidates[index].clone();
+
+            for (child_index, child_request) in child_requests.iter().enumerate() {
+                let child_group = child_groups[child_index];
+                match self.optimize_node(memo, scheduler, child_group, *child_request)? {
+                    NodeOutcome::Best { cost, lower_bound } => {
+                        candidate.cached_child_costs[child_index] = Some(cost);
+                        candidate.cached_child_lower_bounds[child_index] = lower_bound;
+                        candidate.lower_bound = self
+                            .cost_model
+                            .cost(&operator, &candidate.cached_child_lower_bounds);
+
+                        if best_cost.is_some_and(|best| candidate.lower_bound >= best) {
+                            candidate.status = CandidateStatus::PrunedByBest;
+                            break;
+                        }
+                        if scheduler
+                            .incumbent()
+                            .is_some_and(|incumbent| candidate.lower_bound >= incumbent)
+                        {
+                            candidate.status = CandidateStatus::PrunedByBound;
+                            node.bound_pruned = true;
+                            break;
+                        }
+                    }
+                    NodeOutcome::Failed => {
+                        candidate.status = CandidateStatus::Dead;
+                        break;
+                    }
+                    NodeOutcome::Pruned => {
+                        candidate.status = CandidateStatus::PrunedByBound;
+                        node.bound_pruned = true;
                         break;
                     }
                 }
             }
-            if !feasible {
-                continue;
+
+            if candidate.status == CandidateStatus::Waiting {
+                let child_costs: Vec<Cost> = candidate
+                    .cached_child_costs
+                    .iter()
+                    .map(|cost| cost.expect("every child has a best"))
+                    .collect();
+                let exact = self.cost_model.cost(&operator, &child_costs);
+                candidate.status = CandidateStatus::Costed { cost: exact };
+
+                if best_cost.is_none_or(|best| exact < best) {
+                    best_cost = Some(exact);
+                    node.best_candidate = Some(index);
+                    if scheduler.is_root(key) {
+                        scheduler.update_incumbent(exact);
+                    }
+                }
             }
 
-            let cost = self.cost_model.cost(&op, &child_costs);
-            if best.is_none_or(|current| cost < current.cost) {
-                best = Some(Best { member, cost });
-            }
+            node.candidates[index] = candidate;
+            node.pending -= 1;
         }
 
-        match best {
-            Some(best) => {
-                memo.set_best(group, request, best);
-                states.remove(&key); // Done: the result now lives in Memo::best
-                Ok(Some(best.cost))
+        node.recompute_lower_bound();
+
+        // A non-root node whose own best already reaches the incumbent
+        // cannot improve any parent plan.
+        if !scheduler.is_root(key)
+            && let (Some(best), Some(incumbent)) = (node.best_cost(), scheduler.incumbent())
+            && best >= incumbent
+        {
+            node.phase = NodePhase::Pruned;
+            scheduler.end(key);
+            scheduler.insert_node(node);
+            return Ok(NodeOutcome::Pruned);
+        }
+
+        let outcome = match node.best_cost() {
+            Some(cost) => {
+                let candidate =
+                    &node.candidates[node.best_candidate.expect("best candidate index")];
+                memo.set_best(
+                    group,
+                    request,
+                    Best {
+                        member: candidate.member,
+                        cost,
+                    },
+                );
+                node.phase = NodePhase::Final;
+                NodeOutcome::Best {
+                    cost,
+                    lower_bound: node.lower_bound.unwrap_or(Cost::ZERO),
+                }
+            }
+            None if node.bound_pruned => {
+                node.phase = NodePhase::Pruned;
+                NodeOutcome::Pruned
             }
             None => {
-                states.insert(key, RequestState::Failed);
-                Ok(None)
+                node.phase = NodePhase::Failed;
+                NodeOutcome::Failed
             }
-        }
+        };
+
+        scheduler.end(key);
+        scheduler.insert_node(node);
+        Ok(outcome)
     }
 }
 
