@@ -73,7 +73,7 @@ use crate::pools::{TableRegistry, TableSet};
 mod group;
 mod member;
 
-pub use group::{Best, Group};
+pub use group::{Best, Group, GroupPhase};
 pub use member::Member;
 
 /// Canonical fingerprint of an operator: its JSON form with a
@@ -298,6 +298,7 @@ impl Memo {
             id: group_id,
             members: Vec::new(),
             best: HashMap::new(),
+            phase: GroupPhase::Unexplored,
         });
         self.add_member(group_id, plan.op.clone(), child_groups)?;
 
@@ -371,6 +372,7 @@ impl Memo {
             id: group_id,
             members: vec![member_id],
             best: HashMap::new(),
+            phase: GroupPhase::Unexplored,
         });
         self.dedup.insert(key, member_id);
         Ok((group_id, MemberInsertion::Inserted(member_id)))

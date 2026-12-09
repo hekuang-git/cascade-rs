@@ -1,22 +1,22 @@
 //! Single-threaded optimizer driver.
 //!
-//! The reference implementation of the Cascades loop:
+//! The Cascades loop is demand-driven:
 //!
-//! 1. **explore** — apply every [`RuleKind::Exploration`] rule to every
-//!    member until a full pass inserts nothing;
-//! 2. **implement** — apply [`RuleKind::Implementation`] rules once per
-//!    member;
+//! 1. **explore** a group — apply [`RuleKind::Exploration`] rules to a
+//!    fixpoint, exploring child groups first when a rule inspects them;
+//! 2. **implement** the group — apply [`RuleKind::Implementation`] rules
+//!    once per logic member;
 //! 3. **cost** — resolve `(group, request)` on demand: a physic member
 //!    maps its parent request to the requests its children must satisfy,
 //!    the children are costed first, and the member is compared against
 //!    its siblings. The cheapest member per request goes into the group's
 //!    best table.
 //!
-//! The cost pass is ordinary recursion, not a topology sort: the call
-//! stack is the dependency graph. A small state map only records requests
-//! that are still on the stack (a cycle) or have no feasible plan;
-//! completed requests live in [`Memo::best`]. Step 6/7 will make the same
-//! recursion explicit as tasks keyed by `(group, request)`.
+//! Exploration and implementation are per group, not global passes; a
+//! group is brought to `Implemented` only when the request walk reaches
+//! it. The cost walk is ordinary recursion, not a topology sort: the call
+//! stack is the dependency graph. Step 6/7 will make the same recursion
+//! explicit as tasks keyed by `(group, request)`.
 //!
 //! Real properties, enforcers and pruning are later steps.
 //!
@@ -28,8 +28,8 @@ use std::collections::HashMap;
 use super::cost::{Cost, CostModel};
 use super::property::Request;
 use crate::error::OptimizerError;
-use crate::id::{GroupId, MemberId};
-use crate::memo::{Best, Memo};
+use crate::id::GroupId;
+use crate::memo::{Best, GroupPhase, Memo};
 use crate::plan::Operator;
 use crate::rule::{Rule, RuleKind};
 
@@ -67,37 +67,99 @@ impl<M: CostModel> Optimizer<M> {
     /// ([`Memo::clear_best`]). The driver does not wipe the whole table
     /// itself.
     pub fn optimize(&mut self, memo: &mut Memo, root: GroupId) -> Result<(), OptimizerError> {
-        self.explore(memo)?;
-        self.implement(memo)?;
-
         let mut states = HashMap::new();
         self.optimize_group(memo, root, Request::default_request(), &mut states)?;
         Ok(())
     }
 
-    fn explore(&mut self, memo: &mut Memo) -> Result<(), OptimizerError> {
-        loop {
-            let members = all_members(memo);
-            let mut changed = false;
-            for member in members {
-                if !memo.member(member).operator.is_logic() {
-                    continue;
-                }
-                for rule in &self.rules {
-                    if rule.kind() == RuleKind::Exploration && rule.matches(memo, member) {
-                        changed |= rule.apply(memo, member)?;
-                    }
-                }
+    /// Bring one group to `Implemented` on demand.
+    ///
+    /// Exploration is child-first for the groups a rule may inspect:
+    /// `FilterPushdown` reads the join alternatives in its child group,
+    /// so that child has to be explored before the filter group's rules
+    /// run. Costs are not computed here; the request walk implements
+    /// child groups lazily as it reaches them.
+    fn ensure_group_ready(
+        &mut self,
+        memo: &mut Memo,
+        group: GroupId,
+    ) -> Result<(), OptimizerError> {
+        self.ensure_explored(memo, group)?;
+
+        match memo.group(group).phase {
+            GroupPhase::Explored => {
+                memo.group_mut(group).phase = GroupPhase::Implementing;
+                self.apply_implementation_rules(memo, group)?;
+                memo.group_mut(group).phase = GroupPhase::Implemented;
+                Ok(())
             }
-            if !changed {
-                break;
+            GroupPhase::Implementing => Err(OptimizerError::Memo(format!(
+                "group {group} implementation cycle"
+            ))),
+            GroupPhase::Implemented => Ok(()),
+            GroupPhase::Unexplored | GroupPhase::Exploring => {
+                unreachable!("ensure_explored leaves the group explored or implemented")
             }
         }
-        Ok(())
     }
 
-    fn implement(&mut self, memo: &mut Memo) -> Result<(), OptimizerError> {
-        for member in all_members(memo) {
+    /// Apply exploration rules to `group` until a full pass adds nothing.
+    /// Child groups are explored between passes so a rule that inspects
+    /// them sees their complete alternative set.
+    fn ensure_explored(&mut self, memo: &mut Memo, group: GroupId) -> Result<(), OptimizerError> {
+        match memo.group(group).phase {
+            GroupPhase::Unexplored => {
+                memo.group_mut(group).phase = GroupPhase::Exploring;
+                loop {
+                    for child in child_groups(memo, group) {
+                        self.ensure_explored(memo, child)?;
+                    }
+
+                    let changed = self.apply_exploration_rules(memo, group)?;
+                    let has_unexplored_child = child_groups(memo, group)
+                        .into_iter()
+                        .any(|child| memo.group(child).phase == GroupPhase::Unexplored);
+                    if !changed && !has_unexplored_child {
+                        break;
+                    }
+                }
+                memo.group_mut(group).phase = GroupPhase::Explored;
+                Ok(())
+            }
+            GroupPhase::Exploring => Err(OptimizerError::Memo(format!(
+                "group {group} exploration cycle"
+            ))),
+            GroupPhase::Explored | GroupPhase::Implementing | GroupPhase::Implemented => Ok(()),
+        }
+    }
+
+    fn apply_exploration_rules(
+        &mut self,
+        memo: &mut Memo,
+        group: GroupId,
+    ) -> Result<bool, OptimizerError> {
+        let members = memo.group(group).members.clone();
+        let mut changed = false;
+        for member in members {
+            if !memo.member(member).operator.is_logic() {
+                continue;
+            }
+            for rule in &self.rules {
+                if rule.kind() == RuleKind::Exploration && rule.matches(memo, member) {
+                    changed |= rule.apply(memo, member)?;
+                }
+            }
+        }
+        Ok(changed)
+    }
+
+    fn apply_implementation_rules(
+        &mut self,
+        memo: &mut Memo,
+        group: GroupId,
+    ) -> Result<(), OptimizerError> {
+        let members = memo.group(group).members.clone();
+        for member in members {
             if !memo.member(member).operator.is_logic() {
                 continue;
             }
@@ -137,6 +199,8 @@ impl<M: CostModel> Optimizer<M> {
             None => {}
         }
         states.insert(key, RequestState::Computing);
+
+        self.ensure_group_ready(memo, group)?;
 
         let mut best: Option<Best> = None;
         for member in memo.group(group).members.clone() {
@@ -190,17 +254,15 @@ impl<M: CostModel> Optimizer<M> {
     }
 }
 
-/// Snapshot of every member currently in the memo. New members inserted
-/// during a pass are picked up by the next pass.
-fn all_members(memo: &Memo) -> Vec<MemberId> {
-    let mut members = Vec::new();
-    for index in 0..memo.group_count() {
-        members.extend(
-            memo.group(GroupId::new(index as u32))
-                .members
-                .iter()
-                .copied(),
-        );
+/// Snapshot of the child groups referenced by `group`'s members.
+/// Duplicates are removed because logic members and their physic twins
+/// point at the same children.
+fn child_groups(memo: &Memo, group: GroupId) -> Vec<GroupId> {
+    let mut children = Vec::new();
+    for &member in &memo.group(group).members {
+        children.extend(memo.member(member).children.iter().copied());
     }
-    members
+    children.sort_unstable();
+    children.dedup();
+    children
 }
