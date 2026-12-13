@@ -70,18 +70,21 @@ Implemented: typed plan model and JSON boundary, memo with structural
 deduplication, expression interning and lowering, and the rule engine —
 `JoinCommute`, `JoinToHashJoin`, `TrivialImplementation`, and
 `FilterPushdown` including residual conjuncts. Predicates are stored as
-canonical CNF conjunct lists, and 81 tests cover the current surface.
+canonical CNF conjunct lists, and 81 active tests cover the current surface.
 
-Build plan: steps 1–5 (plan model, memo, register, rule engine, optimizer)
-are complete. Step 6 is in progress: groups are explored and implemented
-on demand, and the cost walk tracks per-request candidates with admissible
-lower bounds. The task queue and parallel workers come next; the extractor
-closes the JSON output path.
+Build plan: steps 1–5 are complete. Step 6 is being closed out: groups are
+explored and implemented on demand, and the cost walk tracks per-request
+candidates with admissible lower bounds. The remaining step-6 item is
+invalidating a group's phase and best when a logic member is added after a
+pass; `tests/step6_invalidation.rs` holds the ignored specs for it. Step 7
+is the explicit task scheduler, step 8 adds work-stealing workers, and
+step 9 is the extractor that closes the JSON output path.
 
 ## Roadmap
 
-- [ ] Work-stealing scheduler for parallel exploration
-- [ ] Cost model and cheapest-plan extractor (completing JSON in/out)
+- [ ] Step 7: single-threaded task scheduler with dependency counts
+- [ ] Step 8: work-stealing workers for parallel exploration
+- [ ] Step 9: cost model and cheapest-plan extractor (completing JSON in/out)
 - [ ] Typed catalog and pluggable cardinality/cost models
 - [ ] Candidate enumeration, plan-shape constraints and decision traces
 - [ ] Ground-truth ingestion and automatic blame attribution

@@ -14,7 +14,7 @@
 //! group is brought to `Implemented` only when the request walk reaches
 //! it. The cost walk is ordinary recursion, not a topology sort: the call
 //! stack is the dependency graph. [`Scheduler`] holds the explicit
-//! request/candidate state; Step 7 can lift the recursion into tasks over
+//! request/candidate state; step 7 lifts the recursion into tasks over
 //! the same state.
 //!
 //! Real properties, enforcers and eager pruning are later steps.

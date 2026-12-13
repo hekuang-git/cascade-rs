@@ -12,6 +12,10 @@
 //!
 //! Pruning compares lower bounds with the current best or the incumbent;
 //! selecting a best candidate only compares exact costs.
+//!
+//! This is the per-request state, not the task queue yet: step 7 will
+//! drive the same nodes and candidates from an explicit worklist with
+//! dependency counts.
 
 use std::collections::{HashMap, HashSet};
 

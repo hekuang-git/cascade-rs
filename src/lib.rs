@@ -9,7 +9,7 @@
 //! back to JSON.
 //!
 //! Build order (see README): plan types -> memo -> register -> rules ->
-//! optimizer -> scheduler -> workers -> extractor.
+//! optimizer -> task scheduler -> workers -> extractor.
 
 pub mod cascade;
 pub mod context;
