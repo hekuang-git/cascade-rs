@@ -305,6 +305,13 @@ impl Memo {
         Ok(group_id)
     }
 
+    /// Add one member to an existing group.
+    ///
+    /// A logic member may only be inserted before the group leaves
+    /// `Explored`: once the logical closure is final, a new logic
+    /// alternative would reopen exploration and invalidate the phase.
+    /// Physic members may still be appended later (implementation twins,
+    /// enforcers).
     pub fn add_member(
         &mut self,
         group_id: GroupId,
@@ -324,6 +331,17 @@ impl Memo {
             return Ok(MemberInsertion::Existing(member_id));
         }
 
+        if operator.is_logic()
+            && matches!(
+                self.group(group_id).phase,
+                GroupPhase::Explored | GroupPhase::Implementing | GroupPhase::Implemented
+            )
+        {
+            return Err(OptimizerError::InvalidMember(format!(
+                "logic member added to {group_id} after exploration"
+            )));
+        }
+
         let member_id = self.members.len();
         self.members.push(Member {
             id: MemberId::new(member_id as u32),
@@ -335,6 +353,7 @@ impl Memo {
             .members
             .push(MemberId::new(member_id as u32));
         self.dedup.insert(key, MemberId::new(member_id as u32));
+
         Ok(MemberInsertion::Inserted(MemberId::new(member_id as u32)))
     }
 

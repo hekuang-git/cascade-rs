@@ -70,15 +70,14 @@ Implemented: typed plan model and JSON boundary, memo with structural
 deduplication, expression interning and lowering, and the rule engine —
 `JoinCommute`, `JoinToHashJoin`, `TrivialImplementation`, and
 `FilterPushdown` including residual conjuncts. Predicates are stored as
-canonical CNF conjunct lists, and 81 active tests cover the current surface.
+canonical CNF conjunct lists, and 84 active tests cover the current surface.
 
-Build plan: steps 1–5 are complete. Step 6 is being closed out: groups are
-explored and implemented on demand, and the cost walk tracks per-request
-candidates with admissible lower bounds. The remaining step-6 item is
-invalidating a group's phase and best when a logic member is added after a
-pass; `tests/step6_invalidation.rs` holds the ignored specs for it. Step 7
-is the explicit task scheduler, step 8 adds work-stealing workers, and
-step 9 is the extractor that closes the JSON output path.
+Build plan: steps 1–6 are complete. Step 6 finishes with a forward-only
+group phase: a group's logic set closes at `Explored`, so a new logic
+member is rejected after that; physic members (implementation twins and
+later enforcers) may still be appended without rolling the phase back.
+Step 7 is the explicit task scheduler, step 8 adds work-stealing workers,
+and step 9 is the extractor that closes the JSON output path.
 
 ## Roadmap
 

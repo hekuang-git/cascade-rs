@@ -15,10 +15,10 @@ pub struct Best {
 
 /// Where a group is in the search pipeline.
 ///
-/// Exploration and implementation are per group, not global passes: a
-/// request for `(group, request)` brings its group up to `Implemented`
-/// on demand, and child groups are brought along only as rules need
-/// them.
+/// The phase only moves forward. Once a group is `Explored`, adding a
+/// new logic member is rejected: the logical closure is final. Physic
+/// members (implementation twins and later enforcers) may still be added
+/// after implementation, because they do not change the logic closure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GroupPhase {
     /// No rule has run for this group yet.
