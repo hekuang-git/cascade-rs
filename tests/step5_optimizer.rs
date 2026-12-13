@@ -9,7 +9,7 @@ mod common;
 use std::sync::Arc;
 
 use cascades_rs::cascade::{
-    Cost, CostModel, Optimizer, PhysicalProperties, Request, TrivialCostModel,
+    Cost, CostModel, Optimizer, PhysicPropertyRules, PhysicalProperties, Request, TrivialCostModel,
 };
 use cascades_rs::context::PlanContext;
 use cascades_rs::id::{ExprId, GroupId};

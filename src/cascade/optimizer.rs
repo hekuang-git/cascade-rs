@@ -23,7 +23,7 @@
 //! [`RuleKind::Implementation`]: crate::rule::RuleKind::Implementation
 
 use super::cost::{Cost, CostModel};
-use super::property::Request;
+use super::property::{PhysicPropertyRules, Request};
 use super::scheduler::{Candidate, CandidateStatus, NodePhase, RequestNode, Scheduler};
 use crate::error::OptimizerError;
 use crate::id::GroupId;

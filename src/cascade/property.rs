@@ -12,6 +12,11 @@
 //! Physics also declare the requests they impose on their children. The
 //! cost pass dispatches those top-down before it costs a member
 //! bottom-up, so a child group is never assumed to be already resolved.
+//!
+//! The methods live on [`PhysicPropertyRules`], implemented for
+//! [`PhysicOp`] here rather than in the plan layer: the property
+//! vocabulary belongs to the optimizer, and `plan` stays independent of
+//! it. Callers opt in by importing the trait.
 
 use crate::plan::PhysicOp;
 
@@ -38,13 +43,17 @@ impl Request {
     }
 }
 
-impl PhysicOp {
+/// Optimizer-side property hooks for physic operators.
+///
+/// This is an extension trait rather than an inherent impl: `PhysicOp`
+/// is a plan type, while the property vocabulary and child-request
+/// mapping are search policy. Keeping the trait here makes that
+/// dependency explicit and lets callers opt in with a `use`.
+pub trait PhysicPropertyRules {
     /// Properties this operator provides. Empty for now: every operator
     /// provides the empty property set, which satisfies the default
     /// request.
-    pub fn properties(&self) -> PhysicalProperties {
-        PhysicalProperties
-    }
+    fn properties(&self) -> PhysicalProperties;
 
     /// Requests this operator imposes on its children, one per child.
     /// Every child gets the default request for now; real property
@@ -54,7 +63,34 @@ impl PhysicOp {
     /// request, this becomes an alternatives list on the member rather
     /// than several members: the memo key would dedup otherwise
     /// identical operators anyway.
-    pub fn child_requests(&self, _request: Request) -> Vec<Request> {
+    fn child_requests(&self, request: Request) -> Vec<Request>;
+}
+
+impl PhysicPropertyRules for PhysicOp {
+    fn properties(&self) -> PhysicalProperties {
+        PhysicalProperties
+    }
+
+    fn child_requests(&self, _request: Request) -> Vec<Request> {
         vec![Request::default_request(); self.expected_child_count()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::id::TableId;
+    use crate::plan::JoinType;
+
+    #[test]
+    fn extension_trait_exposes_properties_and_child_requests() {
+        let operator = PhysicOp::seq_scan(TableId::new(0));
+        let request = Request::default_request();
+
+        assert!(operator.properties().satisfies(request));
+        assert!(operator.child_requests(request).is_empty());
+
+        let join = PhysicOp::hash_join(JoinType::Inner, Vec::new());
+        assert_eq!(join.child_requests(request).len(), 2);
     }
 }

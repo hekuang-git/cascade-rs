@@ -12,6 +12,10 @@
 //! Like the bound logical operators these serialize (for the memo's
 //! dedup fingerprint) but do not deserialize; the output boundary is
 //! built from [`crate::plan::json`] types during extraction.
+//!
+//! Optimizer-side property hooks (`properties`, `child_requests`) live in
+//! `cascade::property::PhysicPropertyRules`, so this module stays
+//! independent of the search layer.
 
 use serde::Serialize;
 

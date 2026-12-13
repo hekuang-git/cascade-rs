@@ -70,7 +70,7 @@ Implemented: typed plan model and JSON boundary, memo with structural
 deduplication, expression interning and lowering, and the rule engine —
 `JoinCommute`, `JoinToHashJoin`, `TrivialImplementation`, and
 `FilterPushdown` including residual conjuncts. Predicates are stored as
-canonical CNF conjunct lists, and 80 tests cover the current surface.
+canonical CNF conjunct lists, and 81 tests cover the current surface.
 
 Build plan: steps 1–5 (plan model, memo, register, rule engine, optimizer)
 are complete. Step 6 is in progress: groups are explored and implemented
