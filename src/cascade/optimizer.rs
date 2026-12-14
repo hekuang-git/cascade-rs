@@ -24,7 +24,7 @@
 
 use super::cost::{Cost, CostModel};
 use super::property::{PhysicPropertyRules, Request};
-use super::scheduler::{Candidate, CandidateStatus, NodePhase, RequestNode, Scheduler};
+use super::scheduler::{Candidate, CandidateStatus, GroupRequestPhase, RequestNode, Scheduler};
 use crate::error::OptimizerError;
 use crate::id::GroupId;
 use crate::memo::{Best, GroupPhase, Memo};
@@ -33,7 +33,7 @@ use crate::rule::{Rule, RuleKind};
 
 /// Result of resolving one `(group, request)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NodeOutcome {
+enum GroupRequestOutcome {
     /// A concrete plan exists at this cost.
     Best { cost: Cost, lower_bound: Cost },
     /// No candidate can produce a plan.
@@ -219,18 +219,18 @@ impl<M: CostModel> Optimizer<M> {
         scheduler: &mut Scheduler,
         group: GroupId,
         request: Request,
-    ) -> Result<NodeOutcome, OptimizerError> {
+    ) -> Result<GroupRequestOutcome, OptimizerError> {
         let key = (group, request);
 
         if let Some(node) = scheduler.node(key) {
             return Ok(match node.phase {
-                NodePhase::Final => NodeOutcome::Best {
+                GroupRequestPhase::Final => GroupRequestOutcome::Best {
                     cost: node.best_cost().expect("final node has a best"),
                     lower_bound: node.lower_bound.unwrap_or(Cost::ZERO),
                 },
-                NodePhase::Failed => NodeOutcome::Failed,
-                NodePhase::Pruned => NodeOutcome::Pruned,
-                NodePhase::WaitingGroup | NodePhase::Open => {
+                GroupRequestPhase::Failed => GroupRequestOutcome::Failed,
+                GroupRequestPhase::Pruned => GroupRequestOutcome::Pruned,
+                GroupRequestPhase::WaitingGroup | GroupRequestPhase::Open => {
                     return Err(OptimizerError::Memo(format!(
                         "request {group} {request:?} is already in progress"
                     )));
@@ -239,7 +239,7 @@ impl<M: CostModel> Optimizer<M> {
         }
 
         if let Some(best) = memo.best(group, request) {
-            return Ok(NodeOutcome::Best {
+            return Ok(GroupRequestOutcome::Best {
                 cost: best.cost,
                 // A best carried over from an earlier pass is a concrete
                 // plan, not a fresh lower bound for this pass.
@@ -260,10 +260,10 @@ impl<M: CostModel> Optimizer<M> {
         node.pending = node.candidates.len();
 
         if node.candidates.is_empty() {
-            node.phase = NodePhase::Failed;
+            node.phase = GroupRequestPhase::Failed;
             scheduler.end(key);
             scheduler.insert_node(node);
-            return Ok(NodeOutcome::Failed);
+            return Ok(GroupRequestOutcome::Failed);
         }
 
         // Cheap lower bounds first: the first exact cost becomes the local
@@ -275,10 +275,10 @@ impl<M: CostModel> Optimizer<M> {
         if let (Some(lower_bound), Some(incumbent)) = (node.lower_bound, scheduler.incumbent())
             && lower_bound >= incumbent
         {
-            node.phase = NodePhase::Pruned;
+            node.phase = GroupRequestPhase::Pruned;
             scheduler.end(key);
             scheduler.insert_node(node);
-            return Ok(NodeOutcome::Pruned);
+            return Ok(GroupRequestOutcome::Pruned);
         }
 
         let mut best_cost: Option<Cost> = None;
@@ -311,7 +311,7 @@ impl<M: CostModel> Optimizer<M> {
             for (child_index, child_request) in child_requests.iter().enumerate() {
                 let child_group = child_groups[child_index];
                 match self.optimize_node(memo, scheduler, child_group, *child_request)? {
-                    NodeOutcome::Best { cost, lower_bound } => {
+                    GroupRequestOutcome::Best { cost, lower_bound } => {
                         candidate.cached_child_costs[child_index] = Some(cost);
                         candidate.cached_child_lower_bounds[child_index] = lower_bound;
                         candidate.lower_bound = self
@@ -331,11 +331,11 @@ impl<M: CostModel> Optimizer<M> {
                             break;
                         }
                     }
-                    NodeOutcome::Failed => {
+                    GroupRequestOutcome::Failed => {
                         candidate.status = CandidateStatus::Dead;
                         break;
                     }
-                    NodeOutcome::Pruned => {
+                    GroupRequestOutcome::Pruned => {
                         candidate.status = CandidateStatus::PrunedByBound;
                         node.bound_pruned = true;
                         break;
@@ -373,10 +373,10 @@ impl<M: CostModel> Optimizer<M> {
             && let (Some(best), Some(incumbent)) = (node.best_cost(), scheduler.incumbent())
             && best >= incumbent
         {
-            node.phase = NodePhase::Pruned;
+            node.phase = GroupRequestPhase::Pruned;
             scheduler.end(key);
             scheduler.insert_node(node);
-            return Ok(NodeOutcome::Pruned);
+            return Ok(GroupRequestOutcome::Pruned);
         }
 
         let outcome = match node.best_cost() {
@@ -391,19 +391,19 @@ impl<M: CostModel> Optimizer<M> {
                         cost,
                     },
                 );
-                node.phase = NodePhase::Final;
-                NodeOutcome::Best {
+                node.phase = GroupRequestPhase::Final;
+                GroupRequestOutcome::Best {
                     cost,
                     lower_bound: node.lower_bound.unwrap_or(Cost::ZERO),
                 }
             }
             None if node.bound_pruned => {
-                node.phase = NodePhase::Pruned;
-                NodeOutcome::Pruned
+                node.phase = GroupRequestPhase::Pruned;
+                GroupRequestOutcome::Pruned
             }
             None => {
-                node.phase = NodePhase::Failed;
-                NodeOutcome::Failed
+                node.phase = GroupRequestPhase::Failed;
+                GroupRequestOutcome::Failed
             }
         };
 

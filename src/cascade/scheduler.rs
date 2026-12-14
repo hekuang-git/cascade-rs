@@ -26,9 +26,9 @@ use crate::id::{GroupId, MemberId};
 /// Identity of one optimization request.
 pub type RequestKey = (GroupId, Request);
 
-/// Lifecycle of one `(group, request)` node.
+/// Lifecycle of one `(group, request)` optimization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NodePhase {
+pub enum GroupRequestPhase {
     /// Waiting for the group to reach `Implemented`.
     WaitingGroup,
     /// Candidates are enumerated; some are still being costed.
@@ -110,7 +110,7 @@ impl Candidate {
 #[derive(Debug, Clone)]
 pub struct RequestNode {
     pub key: RequestKey,
-    pub phase: NodePhase,
+    pub phase: GroupRequestPhase,
     /// Candidates in the order they should be considered.
     pub candidates: Vec<Candidate>,
     /// Index of the candidate with the cheapest exact cost so far.
@@ -127,7 +127,7 @@ impl RequestNode {
     pub fn new(key: RequestKey) -> Self {
         Self {
             key,
-            phase: NodePhase::Open,
+            phase: GroupRequestPhase::Open,
             candidates: Vec::new(),
             best_candidate: None,
             lower_bound: None,

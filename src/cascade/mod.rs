@@ -14,4 +14,6 @@ pub mod scheduler;
 pub use cost::{Cost, CostModel, TrivialCostModel};
 pub use optimizer::Optimizer;
 pub use property::{PhysicPropertyRules, PhysicalProperties, Request};
-pub use scheduler::{Candidate, CandidateStatus, NodePhase, RequestKey, RequestNode, Scheduler};
+pub use scheduler::{
+    Candidate, CandidateStatus, GroupRequestPhase, RequestKey, RequestNode, Scheduler,
+};

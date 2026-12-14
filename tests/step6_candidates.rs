@@ -4,7 +4,9 @@ mod common;
 
 use std::sync::Arc;
 
-use cascades_rs::cascade::{CandidateStatus, NodePhase, Optimizer, Request, TrivialCostModel};
+use cascades_rs::cascade::{
+    CandidateStatus, GroupRequestPhase, Optimizer, Request, TrivialCostModel,
+};
 use cascades_rs::context::PlanContext;
 use cascades_rs::id::GroupId;
 use cascades_rs::input::register;
@@ -66,7 +68,7 @@ fn scheduler_records_final_nodes_and_candidates() {
         .node((root, Request::default_request()))
         .expect("root request node");
 
-    assert_eq!(node.phase, NodePhase::Final);
+    assert_eq!(node.phase, GroupRequestPhase::Final);
     assert!(!node.candidates.is_empty());
     assert!(node.best_candidate.is_some());
     assert!(node.best_cost().is_some());
